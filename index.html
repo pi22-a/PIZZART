@@ -108,6 +108,13 @@
   .game-card.topping .bug { position:absolute; width:12px; height:8px; border-radius:50%; background:#4a2a1e; }
   @keyframes topping-shake { 0%,100% { transform:rotate(-3deg) scale(1); } 50% { transform:rotate(3deg) scale(1.06); } }
   .game-card.topping .go { background:#ff7a1a; color:#fff; }
+  .game-card.duel:hover { border-color:#d9483b; }
+  .game-card.duel .art { background:radial-gradient(circle at 50% 120%, #ff7a1a 0, #8a2a20 45%, #2a1b14 80%); position:relative; }
+  .game-card.duel .logo { font-size:36px; white-space:nowrap; font-weight:900; color:#ffc93c; letter-spacing:.01em;
+               -webkit-text-stroke:7px #2a1b14; paint-order:stroke fill; }
+  .game-card.duel .card { position:absolute; width:34px; height:48px; border-radius:5px; border:3px solid #2a1b14; animation:duel-fan 2.4s ease-in-out infinite; }
+  @keyframes duel-fan { 0%,100% { transform:translateY(0) rotate(var(--r)); } 50% { transform:translateY(-5px) rotate(var(--r)); } }
+  .game-card.duel .go { background:#d9483b; color:#fff; }
   .game-card .warn { font-size:13px; color:#ffb36b; display:none; }
   @media (pointer:coarse) { .game-card.bbong .warn, .game-card.defense .warn { display:block; } }
   #hub .hub-foot { font-size:13px; opacity:.55; text-align:center; }
@@ -356,7 +363,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- 공유 그림을 그리는 자리. 화면에는 안 나온다. -->
 <canvas id="shareCanvas" style="display:none"></canvas>
-<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/, 피자를 지켜라는 /defense/, 피자 대시는 /dash/, 토핑 대소동은 /topping/ 으로 간다. -->
+<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/, 피자를 지켜라는 /defense/, 피자 대시는 /dash/, 토핑 대소동은 /topping/, 셰프의 결투는 /duel/ 로 간다. -->
 <main id="hub">
   <h1 class="hub-title">피자게임</h1>
   <p class="hub-sub">친구들이랑 할 게임을 골라 주세요</p>
@@ -417,6 +424,19 @@
       <h2>토핑 대소동!</h2>
       <p>주방에 몰려드는 개미·쥐·바퀴벌레 떼에게서 10분 버텨라! 공격은 자동, 치즈를 모아 레벨업하고 무기를 골라요</p>
       <div class="tags"><span class="tag">혼자</span><span class="tag">서바이벌 · 액션</span><span class="tag">PC · 모바일 OK</span></div>
+      <span class="go">시작하기</span>
+    </button>
+    <button class="game-card duel" id="pickDuel" type="button">
+      <div class="art">
+        <span class="card" style="left:10%;top:22%;background:#d9483b;--r:-14deg"></span>
+        <span class="card" style="left:22%;top:52%;background:#3f8fd6;--r:-6deg;animation-delay:.3s"></span>
+        <span class="card" style="left:70%;top:20%;background:#e0a020;--r:8deg;animation-delay:.6s"></span>
+        <span class="card" style="left:80%;top:54%;background:#d9483b;--r:15deg;animation-delay:.9s"></span>
+        <span class="logo">셰프의 결투!</span>
+      </div>
+      <h2>셰프의 결투!</h2>
+      <p>요리 카드로 덱을 만들어 해충과 라이벌 셰프를 물리치고, 12층 꼭대기의 냉동 피자 대왕을 녹여라! 천천히 생각하는 덱빌딩 카드 배틀</p>
+      <div class="tags"><span class="tag">혼자</span><span class="tag">카드 · 로그라이크</span><span class="tag">PC · 태블릿</span></div>
       <span class="go">시작하기</span>
     </button>
   </div>

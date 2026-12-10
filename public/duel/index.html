@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>셰프의 결투! — 피자게임</title>
+<meta name="description" content="요리 카드로 해충과 라이벌을 물리치고 냉동 피자 대왕을 녹이는 덱빌딩 카드 배틀 (PC·태블릿)">
+<meta name="theme-color" content="#2b1a12">
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #2b1a12; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #fff; }
+  #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #e4cfae; outline: none; }
+  #back { position: fixed; bottom: 12px; left: 12px; z-index: 5; color: #fff; text-decoration: none; font-size: 13px; font-weight: 700;
+          background: rgba(43, 26, 18, .6); padding: 6px 14px; border-radius: 999px; border: 2px solid #2a1b14; }
+  #back:hover { background: rgba(43, 26, 18, .9); }
+  #loading { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+             background: linear-gradient(#f3e6cf, #e4cfae); transition: opacity .4s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  .logo { font-size: clamp(44px, 9vw, 96px); font-weight: 900; color: #ffc93c; -webkit-text-stroke: 10px #2a1b14; paint-order: stroke fill;
+          animation: run .5s ease-in-out infinite alternate; letter-spacing: .01em; }
+  @keyframes run { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-8px) rotate(2deg); } }
+  .bar { width: min(460px, 80vw); height: 26px; border-radius: 999px; background: #2a1b14; border: 3px solid #2a1b14; overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(#ffd866, #f0a020); transition: width .2s; }
+  .tips { text-align: center; line-height: 1.7; font-size: 16px; padding: 0 20px; color: #2a1b14; font-weight: 700; }
+  .tips b { color: #c0262d; }
+  #error { display: none; color: #c0262d; font-weight: 700; text-align: center; padding: 0 24px; max-width: 640px; }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<a id="back" href="/?hub">← 피자게임</a>
+<div id="loading">
+  <div class="logo">셰프의 결투!</div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="tips">
+    처음엔 불러오는 데 조금 걸려요 (다음부턴 빨라요)<br>
+    <b>카드를 눌러</b> 쓰고, <b>턴 끝내기</b>로 넘겨요. 휴대폰은 가로로 돌려 주세요
+  </div>
+  <div id="error"></div>
+</div>
+<script src="Build/ffa47c5d08c623c663f03507e05c49eb.loader.js"></script>
+<script>
+  var canvas = document.getElementById('unity-canvas');
+  var config = {
+    arguments: [],
+    dataUrl: "Build/8b9515321213874847d8bf5a98fc1a73.data.unityweb",
+    frameworkUrl: "Build/19a07d313d5296dde14a4d6957183224.framework.js.unityweb",
+    codeUrl: "Build/89e71ca289d53b5fa3d2ff68d1fa9f0d.wasm.unityweb",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: "pi22a",
+    productName: "ChefDuel",
+    productVersion: "0.1.0",
+    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+  };
+  var fill = document.getElementById('fill');
+  createUnityInstance(canvas, config, function (progress) {
+    fill.style.width = Math.round(progress * 100) + '%';
+  }).then(function (instance) {
+    window.chefDuel = instance;
+    document.getElementById('loading').classList.add('done');
+    canvas.focus();
+  }).catch(function (message) {
+    var err = document.getElementById('error');
+    err.style.display = 'block';
+    err.textContent = '게임을 불러오지 못했어요: ' + message + ' — 새로고침 해보시거나 다른 브라우저(크롬)로 열어 주세요.';
+  });
+  // 클릭한 뒤에도 키보드가 게임으로 가게, Space로 페이지가 스크롤되지 않게
+  canvas.addEventListener('mousedown', function () { canvas.focus(); });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  window.addEventListener('keydown', function (e) { if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) >= 0) e.preventDefault(); });
+</script>
+</body>
+</html>
