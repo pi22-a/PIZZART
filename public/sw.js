@@ -47,8 +47,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/ws')) return;
-  // 뿡파이터즈(유니티 웹 빌드)는 수십 MB라 대비책 캐시에 넣지 않는다. 브라우저 HTTP 캐시로 충분하다.
-  if (url.pathname.startsWith('/bbong')) return;
+  // 유니티 웹 빌드(뿡파이터즈 /bbong, 피자를 지켜라 /defense)는 수십 MB라 대비책 캐시에 넣지 않는다.
+  // 브라우저 HTTP 캐시로 충분하다.
+  if (url.pathname.startsWith('/bbong') || url.pathname.startsWith('/defense')) return;
 
   e.respondWith(
     fetch(req)

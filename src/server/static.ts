@@ -25,7 +25,7 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
-  // 뿡파이터즈(유니티 웹 빌드, /bbong/). gzip으로 눌러 두고 압축 해제는 로더 JS가 한다
+  // 유니티 웹 빌드(뿡파이터즈 /bbong/, 피자를 지켜라 /defense/). gzip으로 눌러 두고 압축 해제는 로더 JS가 한다
   // (decompression fallback) — 그래서 Content-Encoding을 붙이지 않고 그냥 바이트로 준다.
   '.wasm': 'application/wasm',
   '.data': 'application/octet-stream',
@@ -65,7 +65,7 @@ export function serveStatic(dir: string) {
     let file = join(dir, rel);
 
     /*
-     * 폴더 안에 자기 index.html이 있으면 그 폴더가 따로 사는 페이지다(/bbong/ = 뿡파이터즈).
+     * 폴더 안에 자기 index.html이 있으면 그 폴더가 따로 사는 페이지다(/bbong/ = 뿡파이터즈, /defense/ = 피자를 지켜라).
      * 슬래시 없이 오면 붙여서 돌려보낸다 — 안 그러면 그 페이지의 상대 경로(Build/...)가
      * 한 칸 위를 가리킨다.
      */
@@ -102,8 +102,9 @@ export function serveStatic(dir: string) {
      * 캐시하면 고친 워커가 영영 안 퍼진다.
      */
     const slash = rel.replace(/\\/g, '/');
-    // /bbong/Build/ 의 파일들도 이름이 내용 해시다(유니티 nameFilesAsHashes) — 수십 MB라 특히 캐시가 중요하다.
-    headers['Cache-Control'] = slash.startsWith('/assets/') || slash.startsWith('assets/') || slash.startsWith('/bbong/Build/')
+    // 유니티 웹 빌드(/bbong/, /defense/)의 Build/ 파일들도 이름이 내용 해시다(nameFilesAsHashes) — 수십 MB라 특히 캐시가 중요하다.
+    headers['Cache-Control'] = slash.startsWith('/assets/') || slash.startsWith('assets/')
+      || slash.startsWith('/bbong/Build/') || slash.startsWith('/defense/Build/')
       ? 'public, max-age=31536000, immutable'
       : 'no-cache';
 
