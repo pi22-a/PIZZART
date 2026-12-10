@@ -28,10 +28,14 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'bbong', 'Build'), { recursive: true });
   writeFileSync(join(dir, 'bbong', 'index.html'), '<!doctype html><title>뿡</title>');
   writeFileSync(join(dir, 'bbong', 'Build', 'abc123.wasm.gz'), 'wasm');
+  // 피자를 지켜라(유니티 웹 빌드)는 /defense/ 에 산다
+  mkdirSync(join(dir, 'defense', 'Build'), { recursive: true });
+  writeFileSync(join(dir, 'defense', 'index.html'), '<!doctype html><title>피자를 지켜라</title>');
+  writeFileSync(join(dir, 'defense', 'Build', 'def456.data.unityweb'), 'data');
   // 피자 대시(유니티 웹 빌드)는 /dash/ 에 따로 산다
   mkdirSync(join(dir, 'dash', 'Build'), { recursive: true });
   writeFileSync(join(dir, 'dash', 'index.html'), '<!doctype html><title>피자 대시</title>');
-  writeFileSync(join(dir, 'dash', 'Build', 'def456.wasm.unityweb'), 'wasm');
+  writeFileSync(join(dir, 'dash', 'Build', 'ghi789.wasm.unityweb'), 'wasm');
 
   const serve = serveStatic(dir);
   server = createServer((req, res) => {
@@ -99,7 +103,21 @@ describe('피자 대시 (/dash/)', () => {
   });
 
   it('빌드 파일은 이름이 해시라 오래 캐시한다', async () => {
-    const res = await fetch(`${base}/dash/Build/def456.wasm.unityweb`);
+    const res = await fetch(`${base}/dash/Build/ghi789.wasm.unityweb`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toContain('immutable');
+  });
+});
+
+describe('피자를 지켜라 (/defense/)', () => {
+  it('폴더 안의 index.html을 낸다', async () => {
+    const res = await fetch(`${base}/defense/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('피자를 지켜라');
+  });
+
+  it('빌드 파일은 이름이 해시라 오래 캐시한다', async () => {
+    const res = await fetch(`${base}/defense/Build/def456.data.unityweb`);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toContain('immutable');
   });

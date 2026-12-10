@@ -86,6 +86,14 @@
   .game-card.bbong .puff { position:absolute; border-radius:50%; background:rgba(160,200,70,.55); filter:blur(2px); }
   @keyframes bbong-wobble { 0%,100% { transform:rotate(-4deg) scale(1); } 50% { transform:rotate(2deg) scale(1.05); } }
   .game-card.bbong .go { background:#ffd23f; color:#15132b; }
+  .game-card.defense:hover { border-color:#ffc93c; }
+  .game-card.defense .art { background:radial-gradient(circle at 50% 120%, #f0a020 0 34%, #c8591e 35% 40%, transparent 41%),
+               linear-gradient(170deg, #6b3a1f, #2b1a12); position:relative; }
+  .game-card.defense .logo { font-size:34px; white-space:nowrap; font-weight:900; color:#ffc93c; letter-spacing:.01em;
+               -webkit-text-stroke:7px #1a0f0a; paint-order:stroke fill; animation:defense-bob 2.6s ease-in-out infinite; }
+  .game-card.defense .crumb { position:absolute; border-radius:50%; }
+  @keyframes defense-bob { 0%,100% { transform:translateY(0) rotate(-2deg); } 50% { transform:translateY(-5px) rotate(2deg); } }
+  .game-card.defense .go { background:#ffc93c; color:#1a0f0a; }
   .game-card.dash:hover { border-color:#5fb8ff; }
   .game-card.dash .art { background:linear-gradient(#5fb8ff, #c9ecff 72%, #c9b8a6 72%, #c9b8a6 80%, #4a4552 80%); position:relative; }
   .game-card.dash .logo { font-size:40px; font-weight:900; color:#ffc93c; letter-spacing:.01em;
@@ -94,7 +102,7 @@
   @keyframes dash-run { from { transform:translateY(0) rotate(-3deg); } to { transform:translateY(-6px) rotate(2deg); } }
   .game-card.dash .go { background:#5fb8ff; color:#15132b; }
   .game-card .warn { font-size:13px; color:#ffb36b; display:none; }
-  @media (pointer:coarse) { .game-card.bbong .warn { display:block; } }
+  @media (pointer:coarse) { .game-card.bbong .warn, .game-card.defense .warn { display:block; } }
   #hub .hub-foot { font-size:13px; opacity:.55; text-align:center; }
   #hub .hub-foot a { color:inherit; }
   body { margin:0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
@@ -341,7 +349,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- 공유 그림을 그리는 자리. 화면에는 안 나온다. -->
 <canvas id="shareCanvas" style="display:none"></canvas>
-<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/, 피자 대시는 /dash/ 로 간다. -->
+<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/, 피자를 지켜라는 /defense/, 피자 대시는 /dash/ 로 간다. -->
 <main id="hub">
   <h1 class="hub-title">피자게임</h1>
   <p class="hub-sub">친구들이랑 할 게임을 골라 주세요</p>
@@ -363,6 +371,19 @@
       <h2>뿡파이터즈</h2>
       <p>방귀로 밀고 기절시키는 1인칭 난투! 방 코드 하나로 친구들과 바로 붙어요</p>
       <div class="tags"><span class="tag">4~8명</span><span class="tag">액션 · 난투</span><span class="tag">PC 키보드+마우스</span></div>
+      <span class="warn">PC 브라우저에서 해주세요 (휴대폰은 조작이 안 돼요)</span>
+      <span class="go">시작하기</span>
+    </button>
+    <button class="game-card defense" id="pickDefense" type="button">
+      <div class="art">
+        <span class="crumb" style="width:14px;height:14px;left:22%;top:30%;background:#d33b2c"></span>
+        <span class="crumb" style="width:10px;height:10px;left:74%;top:24%;background:#fff3c4"></span>
+        <span class="crumb" style="width:12px;height:12px;left:66%;top:62%;background:#5c9e3a"></span>
+        <span class="logo">피자를 지켜라!</span>
+      </div>
+      <h2>피자를 지켜라!</h2>
+      <p>냄새 맡고 몰려오는 동물들에게서 피자를 지키는 3D 타워디펜스. 토핑을 올려 막고 비법 카드로 버텨요</p>
+      <div class="tags"><span class="tag">혼자</span><span class="tag">전략 · 디펜스</span><span class="tag">PC 마우스</span></div>
       <span class="warn">PC 브라우저에서 해주세요 (휴대폰은 조작이 안 돼요)</span>
       <span class="go">시작하기</span>
     </button>
