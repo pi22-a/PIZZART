@@ -103,7 +103,7 @@ export function serveStatic(dir: string) {
      */
     const slash = rel.replace(/\\/g, '/');
     // /bbong/Build/ 의 파일들도 이름이 내용 해시다(유니티 nameFilesAsHashes) — 수십 MB라 특히 캐시가 중요하다.
-    headers['Cache-Control'] = slash.startsWith('/assets/') || slash.startsWith('assets/') || slash.startsWith('/bbong/Build/')
+    headers['Cache-Control'] = slash.startsWith('/assets/') || slash.startsWith('assets/') || slash.startsWith('/bbong/Build/') || slash.startsWith('/dash/Build/')
       ? 'public, max-age=31536000, immutable'
       : 'no-cache';
 

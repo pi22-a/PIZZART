@@ -8,7 +8,7 @@
  * 설치한 앱(TWA), 서비스 워커가 전부 예전과 똑같이 돈다. 고르기 전에는 main을
  * 불러오지 않는다 — 불러오는 순간 로비 소켓이 붙기 때문이다.
  *
- * 뿡파이터즈는 유니티 웹 빌드라 정적 파일로 /bbong/ 에 따로 산다.
+ * 뿡파이터즈와 피자 대시는 유니티 웹 빌드라 정적 파일로 /bbong/, /dash/ 에 따로 산다.
  */
 const KEY = 'pizzagame:game';
 const root = document.documentElement;
@@ -31,6 +31,10 @@ if (root.dataset.hub === 'off') {
   document.getElementById('pickBbong')?.addEventListener('click', () => {
     remember('bbong');
     location.href = '/bbong/';
+  });
+  document.getElementById('pickDash')?.addEventListener('click', () => {
+    remember('dash');
+    location.href = '/dash/';
   });
 }
 

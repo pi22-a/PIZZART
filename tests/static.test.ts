@@ -28,6 +28,10 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'bbong', 'Build'), { recursive: true });
   writeFileSync(join(dir, 'bbong', 'index.html'), '<!doctype html><title>뿡</title>');
   writeFileSync(join(dir, 'bbong', 'Build', 'abc123.wasm.gz'), 'wasm');
+  // 피자 대시(유니티 웹 빌드)는 /dash/ 에 따로 산다
+  mkdirSync(join(dir, 'dash', 'Build'), { recursive: true });
+  writeFileSync(join(dir, 'dash', 'index.html'), '<!doctype html><title>피자 대시</title>');
+  writeFileSync(join(dir, 'dash', 'Build', 'def456.wasm.unityweb'), 'wasm');
 
   const serve = serveStatic(dir);
   server = createServer((req, res) => {
@@ -84,6 +88,20 @@ describe('뿡파이터즈 (/bbong/)', () => {
 
   it('첫 화면은 여전히 캐시하지 않는다', async () => {
     expect((await fetch(`${base}/`)).headers.get('cache-control')).toBe('no-cache');
+  });
+});
+
+describe('피자 대시 (/dash/)', () => {
+  it('폴더 안의 index.html을 낸다', async () => {
+    const res = await fetch(`${base}/dash/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('피자 대시');
+  });
+
+  it('빌드 파일은 이름이 해시라 오래 캐시한다', async () => {
+    const res = await fetch(`${base}/dash/Build/def456.wasm.unityweb`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toContain('immutable');
   });
 });
 
