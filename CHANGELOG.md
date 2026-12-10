@@ -9,6 +9,7 @@
 
 게임 고르기 화면의 PIZZART 카드 그림을 CSS로 그린 피자에서 **스토어 아이콘과 같은 그림(이젤 위의
 피자 조각)**으로 바꿨다. 원본은 1.6MB라 640px JPG(약 50KB, `icons/pizzart-thumb.jpg`)로 줄였다.
+서버가 `.jpg`의 MIME을 몰라 `application/octet-stream`으로 내고 있어서 `.jpg`·`.jpeg`·`.webp`를 넣었다.
 
 ---
 

@@ -20,6 +20,7 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.log(1)');
   writeFileSync(join(dir, 'sw.js'), '// 워커');
+  writeFileSync(join(dir, 'thumb.jpg'), 'jpg');
   writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
   mkdirSync(join(dir, '.well-known'));
   writeFileSync(join(dir, '.well-known', 'assetlinks.json'), '[]');
@@ -50,6 +51,10 @@ describe('화면 서빙', () => {
 
   it('없는 경로는 화면 하나짜리 앱이므로 index.html로 보낸다', async () => {
     expect((await fetch(`${base}/아무방`)).status).toBe(200);
+  });
+
+  it('jpg는 이미지로 낸다 (게임 고르기 카드 그림)', async () => {
+    expect((await fetch(`${base}/thumb.jpg`)).headers.get('content-type')).toBe('image/jpeg');
   });
 
   it('확장자가 있는데 없는 파일은 404다', async () => {
