@@ -102,9 +102,9 @@ export function serveStatic(dir: string) {
      * 캐시하면 고친 워커가 영영 안 퍼진다.
      */
     const slash = rel.replace(/\\/g, '/');
-    // 유니티 웹 빌드(/bbong/, /defense/, /dash/)의 Build/ 파일들도 이름이 내용 해시다(nameFilesAsHashes) — 수십 MB라 특히 캐시가 중요하다.
+    // 유니티 웹 빌드(/bbong/, /defense/, /dash/, /topping/)의 Build/ 파일들도 이름이 내용 해시다(nameFilesAsHashes) — 수십 MB라 특히 캐시가 중요하다.
     headers['Cache-Control'] = slash.startsWith('/assets/') || slash.startsWith('assets/')
-      || slash.startsWith('/bbong/Build/') || slash.startsWith('/defense/Build/') || slash.startsWith('/dash/Build/')
+      || slash.startsWith('/bbong/Build/') || slash.startsWith('/defense/Build/') || slash.startsWith('/dash/Build/') || slash.startsWith('/topping/Build/')
       ? 'public, max-age=31536000, immutable'
       : 'no-cache';
 

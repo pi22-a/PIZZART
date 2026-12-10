@@ -36,6 +36,10 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'dash', 'Build'), { recursive: true });
   writeFileSync(join(dir, 'dash', 'index.html'), '<!doctype html><title>피자 대시</title>');
   writeFileSync(join(dir, 'dash', 'Build', 'ghi789.wasm.unityweb'), 'wasm');
+  // 토핑 대소동(유니티 웹 빌드)은 /topping/ 에 산다
+  mkdirSync(join(dir, 'topping', 'Build'), { recursive: true });
+  writeFileSync(join(dir, 'topping', 'index.html'), '<!doctype html><title>토핑 대소동</title>');
+  writeFileSync(join(dir, 'topping', 'Build', 'jkl012.wasm.unityweb'), 'wasm');
 
   const serve = serveStatic(dir);
   server = createServer((req, res) => {
@@ -105,6 +109,19 @@ describe('피자 대시 (/dash/)', () => {
   it('빌드 파일은 이름이 해시라 오래 캐시한다', async () => {
     const res = await fetch(`${base}/dash/Build/ghi789.wasm.unityweb`);
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toContain('immutable');
+  });
+});
+
+describe('토핑 대소동 (/topping/)', () => {
+  it('폴더 안의 index.html을 낸다', async () => {
+    const res = await fetch(`${base}/topping/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('토핑 대소동');
+  });
+
+  it('빌드 파일은 이름이 해시라 오래 캐시한다', async () => {
+    const res = await fetch(`${base}/topping/Build/jkl012.wasm.unityweb`);
     expect(res.headers.get('cache-control')).toContain('immutable');
   });
 });
