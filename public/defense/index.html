@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>피자를 지켜라! — 피자게임</title>
+<meta name="description" content="몰려오는 동물들에게서 피자를 지키는 3D 타워디펜스. 토핑을 올려 막고, 비법 카드로 버틴다 (PC)">
+<meta name="theme-color" content="#2b1a12">
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #2b1a12; overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #fff; }
+  #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #2b1a12; outline: none; }
+  #back { position: fixed; top: 12px; right: 12px; z-index: 5; color: #fff; text-decoration: none; font-size: 13px; font-weight: 700;
+          background: rgba(43, 26, 18, .72); padding: 7px 14px; border-radius: 999px; border: 2px solid #1a0f0a; }
+  #back:hover { background: rgba(43, 26, 18, .9); }
+  #loading { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+             background: radial-gradient(circle at 50% 35%, #6b3a1f, #2b1a12 70%); transition: opacity .4s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  .logo { font-size: clamp(40px, 8vw, 88px); font-weight: 900; color: #ffc93c; -webkit-text-stroke: 10px #1a0f0a; paint-order: stroke fill;
+          animation: bob 2.4s ease-in-out infinite; letter-spacing: .01em; }
+  @keyframes bob { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
+  .bar { width: min(460px, 80vw); height: 26px; border-radius: 999px; background: #1a0f0a; border: 3px solid #1a0f0a; overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(#ffd866, #f0a020); transition: width .2s; }
+  .tips { text-align: center; line-height: 1.7; opacity: .85; font-size: 15px; padding: 0 20px; }
+  .tips b { color: #ffc93c; }
+  #mobile { display: none; color: #ffb36b; font-weight: 700; text-align: center; padding: 0 20px; }
+  @media (pointer: coarse) { #mobile { display: block; } }
+  #error { display: none; color: #ff8a8a; text-align: center; padding: 0 24px; max-width: 640px; }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<!-- 오른쪽 위: 왼쪽 위에는 게임 HUD(피자·웨이브·속도)가 있다 -->
+<a id="back" href="/?hub">← 피자게임</a>
+<div id="loading">
+  <div class="logo">피자를 지켜라!</div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="tips">
+    처음엔 불러오는 데 조금 걸려요 (다음부턴 빨라요)<br>
+    <b>클릭</b>으로 토핑을 올리고, <b>Space</b>로 웨이브를 시작해요
+  </div>
+  <div id="mobile">휴대폰에서는 조작이 안 돼요 — PC 브라우저(크롬·엣지)로 들어와 주세요</div>
+  <div id="error"></div>
+</div>
+<script src="Build/469d629dcb19f06f996052be813f72f1.loader.js"></script>
+<script>
+  var canvas = document.getElementById('unity-canvas');
+  var config = {
+    arguments: [],
+    dataUrl: "Build/1927acd86cec3022b99cca04294270f2.data.unityweb",
+    frameworkUrl: "Build/908fe6fd14a242bdb59bb866fa0fd015.framework.js.unityweb",
+    codeUrl: "Build/d91404a1d4a3da6e6ca88236117c928a.wasm.unityweb",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: "pi22a",
+    productName: "DinoSiege",
+    productVersion: "0.1.0",
+    // 기록(SaveSystem)이 persistentDataPath 에 파일로 쓴다 — 브라우저에선 IndexedDB 로 내려 보내야 남는다
+    autoSyncPersistentDataPath: true,
+    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+  };
+  var fill = document.getElementById('fill');
+  createUnityInstance(canvas, config, function (progress) {
+    fill.style.width = Math.round(progress * 100) + '%';
+  }).then(function (instance) {
+    window.pizzaDefense = instance;
+    document.getElementById('loading').classList.add('done');
+    canvas.focus();
+  }).catch(function (message) {
+    var err = document.getElementById('error');
+    err.style.display = 'block';
+    err.textContent = '게임을 불러오지 못했어요: ' + message + ' — 새로고침 해보시거나 다른 브라우저(크롬)로 열어 주세요.';
+  });
+  // 클릭한 뒤에도 키보드(Space, 숫자키)가 게임으로 가게
+  canvas.addEventListener('mousedown', function () { canvas.focus(); });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+</script>
+</body>
+</html>
