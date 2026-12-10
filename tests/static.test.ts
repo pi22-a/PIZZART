@@ -23,6 +23,10 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
   mkdirSync(join(dir, '.well-known'));
   writeFileSync(join(dir, '.well-known', 'assetlinks.json'), '[]');
+  // 뿡파이터즈(유니티 웹 빌드)는 /bbong/ 에 따로 산다
+  mkdirSync(join(dir, 'bbong', 'Build'), { recursive: true });
+  writeFileSync(join(dir, 'bbong', 'index.html'), '<!doctype html><title>뿡</title>');
+  writeFileSync(join(dir, 'bbong', 'Build', 'abc123.wasm.gz'), 'wasm');
 
   const serve = serveStatic(dir);
   server = createServer((req, res) => {
@@ -51,6 +55,30 @@ describe('화면 서빙', () => {
   it('확장자가 있는데 없는 파일은 404다', async () => {
     // 없는 그림 자리에 HTML을 주면 더 헷갈린다
     expect((await fetch(`${base}/없는그림.png`)).status).toBe(404);
+  });
+});
+
+describe('뿡파이터즈 (/bbong/)', () => {
+  it('폴더 안의 index.html을 낸다 — 첫 화면(index.html)으로 새지 않는다', async () => {
+    const res = await fetch(`${base}/bbong/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('뿡');
+  });
+
+  it('슬래시 없이 오면 붙여서 돌려보낸다 (쿼리는 그대로)', async () => {
+    const res = await fetch(`${base}/bbong?code=ABC123`, { redirect: 'manual' });
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('/bbong/?code=ABC123');
+  });
+
+  it('빌드 파일은 이름이 해시라 오래 캐시한다', async () => {
+    const res = await fetch(`${base}/bbong/Build/abc123.wasm.gz`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toContain('immutable');
+  });
+
+  it('첫 화면은 여전히 캐시하지 않는다', async () => {
+    expect((await fetch(`${base}/`)).headers.get('cache-control')).toBe('no-cache');
   });
 });
 

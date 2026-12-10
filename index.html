@@ -8,6 +8,30 @@
 <!-- 홈 화면에 깔거나 Play에 TWA로 올리려면 이 둘이 필요하다.
      주소는 전부 상대 경로다 — 도메인이 정해지기 전에도, 터널 주소에서도 그대로 동작한다. -->
 <link rel="manifest" href="manifest.webmanifest" />
+<script>
+  /*
+   * 게임 고르기 화면을 띄울지 여기서 먼저 정한다 — 모듈 스크립트보다 앞이라 깜빡임이 없다.
+   *
+   * pizzagame.app 첫 화면은 이제 게임을 고르는 곳이다. 다만 원래 PIZZART로 바로 가던 길은
+   * 그대로 둔다: 초대 링크(?room=), 설치한 앱(홈 화면·Play TWA), 그리고 이 탭에서 이미
+   * PIZZART를 고른 사람(방에서 나와 로비로 돌아올 때 다시 고르게 하지 않는다).
+   * ?hub 를 붙이면 언제든 고르기 화면으로 돌아온다.
+   */
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var KEY = 'pizzagame:game';
+    var picked = null;
+    try {
+      if (q.has('hub')) sessionStorage.removeItem(KEY);
+      picked = sessionStorage.getItem(KEY);
+    } catch (e) {}
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches)
+      || navigator.standalone === true || document.referrer.indexOf('android-app://') === 0;
+    var direct = !q.has('hub') && (q.has('room') || q.has('seat') || standalone || picked === 'pizzart');
+    document.documentElement.dataset.hub = direct ? 'off' : 'on';
+    if (!direct) document.title = '피자게임 — 게임 고르기';
+  })();
+</script>
 <meta name="theme-color" content="#181818" />
 <meta name="description" content="한 명이 그린 그림을 피자처럼 잘라 나눠 갖고, 내 조각 하나로 정답을 맞히는 파티 게임" />
 <link rel="icon" href="icons/icon-192.png" />
@@ -30,6 +54,46 @@
     --crust:#8a7550;
   }
   * { box-sizing: border-box; }
+
+  /* ── 게임 고르기 (첫 화면) ── */
+  #hub { display:none; }
+  :root[data-hub="on"] #hub { display:flex; }
+  :root[data-hub="on"] #app { display:none; }
+  #hub { flex-direction:column; align-items:center; width:min(1040px, 100vw); padding:48px 20px 40px; gap:28px; }
+  #hub .hub-title { font-size:clamp(30px, 6vw, 52px); font-weight:900; letter-spacing:.06em; margin:0; }
+  #hub .hub-sub { margin:-12px 0 0; opacity:.7; }
+  #hub .hub-cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:22px; width:100%; }
+  .game-card { display:flex; flex-direction:column; gap:14px; text-align:left; cursor:pointer;
+               background:var(--panel); color:var(--fg); border:2px solid var(--line); border-radius:26px;
+               padding:26px; font:inherit; transition:transform .15s ease, box-shadow .15s ease, border-color .15s; }
+  .game-card:hover, .game-card:focus-visible { transform:translateY(-4px); box-shadow:0 14px 34px rgba(0,0,0,.35); outline:none; }
+  .game-card .art { height:170px; border-radius:18px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .game-card h2 { margin:0; font-size:28px; letter-spacing:.04em; }
+  .game-card p { margin:0; line-height:1.5; opacity:.85; }
+  .game-card .tags { display:flex; gap:8px; flex-wrap:wrap; }
+  .game-card .tag { font-size:13px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); }
+  .game-card .go { margin-top:auto; align-self:flex-start; font-weight:800; padding:10px 22px; border-radius:999px; }
+  .game-card.pizzart:hover { border-color:var(--sauce); }
+  .game-card.pizzart .art { background:radial-gradient(circle at 50% 50%, #2a2520, #191613); }
+  .game-card.pizzart .pie { width:130px; height:130px; border-radius:50%; border:9px solid var(--crust);
+               background:conic-gradient(var(--dough) 0 60deg, #f0e4cc 60deg 120deg, var(--dough) 120deg 180deg,
+               #f0e4cc 180deg 240deg, var(--dough) 240deg 300deg, #f0e4cc 300deg 360deg);
+               box-shadow:inset 0 0 0 2px rgba(0,0,0,.08); position:relative; }
+  .game-card.pizzart .pie::after { content:''; position:absolute; inset:-9px; border-radius:50%;
+               background:conic-gradient(transparent 0 300deg, var(--bg) 300deg 360deg); }
+  .game-card.pizzart .go { background:var(--sauce); color:#fff; }
+  .game-card.bbong:hover { border-color:#8cd63c; }
+  .game-card.bbong .art { background:linear-gradient(160deg, #3fb8ff, #8fd8ff 55%, #8cd63c 56%, #6db82c); position:relative; }
+  .game-card.bbong .logo { font-size:44px; font-weight:900; color:#8cd63c; letter-spacing:.02em;
+               -webkit-text-stroke:7px #15132b; paint-order:stroke fill; transform:rotate(-4deg);
+               animation:bbong-wobble 2.4s ease-in-out infinite; }
+  .game-card.bbong .puff { position:absolute; border-radius:50%; background:rgba(160,200,70,.55); filter:blur(2px); }
+  @keyframes bbong-wobble { 0%,100% { transform:rotate(-4deg) scale(1); } 50% { transform:rotate(2deg) scale(1.05); } }
+  .game-card.bbong .go { background:#ffd23f; color:#15132b; }
+  .game-card .warn { font-size:13px; color:#ffb36b; display:none; }
+  @media (pointer:coarse) { .game-card.bbong .warn { display:block; } }
+  #hub .hub-foot { font-size:13px; opacity:.55; text-align:center; }
+  #hub .hub-foot a { color:inherit; }
   body { margin:0; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
          background:var(--bg); color:var(--fg); display:flex; justify-content:center; }
   #app { width:min(920px, 100vw); padding:16px; }
@@ -274,6 +338,34 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- 공유 그림을 그리는 자리. 화면에는 안 나온다. -->
 <canvas id="shareCanvas" style="display:none"></canvas>
+<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/ 으로 간다. -->
+<main id="hub">
+  <h1 class="hub-title">피자게임</h1>
+  <p class="hub-sub">친구들이랑 할 게임을 골라 주세요</p>
+  <div class="hub-cards">
+    <button class="game-card pizzart" id="pickPizzart" type="button">
+      <div class="art"><div class="pie"></div></div>
+      <h2>PIZZART</h2>
+      <p>한 명이 그린 그림을 피자처럼 잘라 나눠 갖고, 내 조각 하나로 정답을 맞히는 추리 게임</p>
+      <div class="tags"><span class="tag">3~9명</span><span class="tag">그림 · 추리</span><span class="tag">모바일 OK</span></div>
+      <span class="go">시작하기</span>
+    </button>
+    <button class="game-card bbong" id="pickBbong" type="button">
+      <div class="art">
+        <span class="puff" style="width:70px;height:70px;left:16%;top:22%"></span>
+        <span class="puff" style="width:46px;height:46px;left:70%;top:56%"></span>
+        <span class="puff" style="width:34px;height:34px;left:24%;top:64%"></span>
+        <span class="logo">뿡파이터즈</span>
+      </div>
+      <h2>뿡파이터즈</h2>
+      <p>방귀로 밀고 기절시키는 1인칭 난투! 방 코드 하나로 친구들과 바로 붙어요</p>
+      <div class="tags"><span class="tag">4~8명</span><span class="tag">액션 · 난투</span><span class="tag">PC 키보드+마우스</span></div>
+      <span class="warn">PC 브라우저에서 해주세요 (휴대폰은 조작이 안 돼요)</span>
+      <span class="go">시작하기</span>
+    </button>
+  </div>
+  <p class="hub-foot"><a href="legal/privacy.html">개인정보처리방침</a></p>
+</main>
 <div id="app">
   <!--
     상단바에는 "문제가 생겨야 보는 것"만 남긴다.
@@ -348,6 +440,8 @@
       <button id="renameMeBtn" class="ghost icon" title="이름 바꾸기">✎</button>
       <!-- 목록은 저절로 갱신되지만, 끊겼을 때 되살릴 길이 여기밖에 없다. -->
       <button id="refreshRoomsBtn" class="ghost">새로고침</button>
+      <!-- 첫 화면(게임 고르기)으로. 설치한 앱에서는 고르기 화면이 없으므로 숨긴다. -->
+      <button id="hubLink" class="ghost">다른 게임</button>
     </div>
     <!-- 누르면 어딘가에 들어가 있다. "방을 만들까 말까"를 사람이 정하지 않게 한다 —
          그 결정 앞에서 그냥 나가는 사람이 있다. -->
@@ -615,7 +709,7 @@
     <p class="muted" id="againNote"></p>
   </section>
 </div>
-<script type="module" src="/src/client/main.ts"></script>
+<script type="module" src="/src/client/hub.ts"></script>
 <script>
   /*
    * 서비스 워커 등록. 없으면 홈 화면 설치도 TWA도 안 된다.

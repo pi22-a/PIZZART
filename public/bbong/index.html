@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>뿡파이터즈 — 피자게임</title>
+<meta name="description" content="방귀로 밀고 기절시키는 1인칭 난투! 방 코드 하나로 친구들과 바로 붙어요 (4~8명, PC)">
+<meta name="theme-color" content="#15132b">
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #15132b; overflow: hidden; }
+  body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #fff; }
+  #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #3fb8ff; outline: none; }
+  #back { position: fixed; top: 12px; left: 12px; z-index: 5; color: #fff; text-decoration: none; font-size: 13px; font-weight: 700;
+          background: rgba(21, 19, 43, .72); padding: 7px 14px; border-radius: 999px; border: 2px solid #15132b; }
+  #back:hover { background: rgba(21, 19, 43, .9); }
+  #loading { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+             background: radial-gradient(circle at 50% 35%, #2a2660, #15132b 70%); transition: opacity .4s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  .logo { font-size: clamp(44px, 9vw, 96px); font-weight: 900; color: #8cd63c; -webkit-text-stroke: 10px #0c0b1a; paint-order: stroke fill;
+          animation: wobble 2.2s ease-in-out infinite; letter-spacing: .02em; }
+  @keyframes wobble { 0%,100% { transform: rotate(-3deg) scale(1); } 50% { transform: rotate(2deg) scale(1.05); } }
+  .bar { width: min(460px, 80vw); height: 26px; border-radius: 999px; background: #0c0b1a; border: 3px solid #0c0b1a; overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(#a6e85a, #8cd63c); transition: width .2s; }
+  .tips { text-align: center; line-height: 1.7; opacity: .85; font-size: 15px; padding: 0 20px; }
+  .tips b { color: #ffd23f; }
+  #mobile { display: none; color: #ffb36b; font-weight: 700; text-align: center; padding: 0 20px; }
+  @media (pointer: coarse) { #mobile { display: block; } }
+  #error { display: none; color: #ff8a8a; text-align: center; padding: 0 24px; max-width: 640px; }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<a id="back" href="/?hub">← 피자게임</a>
+<div id="loading">
+  <div class="logo">뿡파이터즈</div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="tips" id="tips">
+    처음엔 불러오는 데 조금 걸려요 (다음부턴 빨라요)<br>
+    <b>클릭</b>하면 마우스가 잠기고, <b>Esc</b>로 메뉴가 열려요
+  </div>
+  <div id="mobile">휴대폰에서는 조작이 안 돼요 — PC 브라우저(크롬·엣지)로 들어와 주세요</div>
+  <div id="error"></div>
+</div>
+<script src="Build/efea79cd3dd630653e8b33df5a81ead4.loader.js"></script>
+<script>
+  var canvas = document.getElementById('unity-canvas');
+  var config = {
+    arguments: [],
+    dataUrl: "Build/49b08e7c356472de59293b38138ec555.data.unityweb",
+    frameworkUrl: "Build/7aebd0aaacfaeb00e868c37b4e75e34c.framework.js.unityweb",
+    codeUrl: "Build/a843d60153f1b1efa3e5818068ff714e.wasm.unityweb",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: "Pizza",
+    productName: "FartFighters",
+    productVersion: "1.0",
+    // sharp enough on high-DPI screens without melting laptops
+    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+  };
+  var fill = document.getElementById('fill');
+  createUnityInstance(canvas, config, function (progress) {
+    fill.style.width = Math.round(progress * 100) + '%';
+  }).then(function (instance) {
+    window.bbong = instance;
+    document.getElementById('loading').classList.add('done');
+    canvas.focus();
+  }).catch(function (message) {
+    var err = document.getElementById('error');
+    err.style.display = 'block';
+    err.textContent = '게임을 불러오지 못했어요: ' + message + ' — 새로고침 해보시거나 다른 브라우저(크롬)로 열어 주세요.';
+  });
+  // keep keyboard focus on the game after clicking it (space/arrows shouldn't scroll anything)
+  canvas.addEventListener('mousedown', function () { canvas.focus(); });
+</script>
+</body>
+</html>

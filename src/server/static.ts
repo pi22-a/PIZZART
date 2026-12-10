@@ -22,6 +22,13 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  // 뿡파이터즈(유니티 웹 빌드, /bbong/). gzip으로 눌러 두고 압축 해제는 로더 JS가 한다
+  // (decompression fallback) — 그래서 Content-Encoding을 붙이지 않고 그냥 바이트로 준다.
+  '.wasm': 'application/wasm',
+  '.data': 'application/octet-stream',
+  '.gz': 'application/octet-stream',
+  '.br': 'application/octet-stream',
+  '.unityweb': 'application/octet-stream',
 };
 
 export function serveStatic(dir: string) {
@@ -53,6 +60,22 @@ export function serveStatic(dir: string) {
     if (rel.includes('..')) { res.writeHead(400).end(); return true; }
 
     let file = join(dir, rel);
+
+    /*
+     * 폴더 안에 자기 index.html이 있으면 그 폴더가 따로 사는 페이지다(/bbong/ = 뿡파이터즈).
+     * 슬래시 없이 오면 붙여서 돌려보낸다 — 안 그러면 그 페이지의 상대 경로(Build/...)가
+     * 한 칸 위를 가리킨다.
+     */
+    if (rel !== '/' && rel !== '\\' && existsSync(file) && statSync(file).isDirectory() && existsSync(join(file, 'index.html'))) {
+      const raw = (req.url || '/').replace(/^\/+/, '/');
+      const [pathPart, query] = raw.split('?');
+      if (!pathPart.endsWith('/')) {
+        res.writeHead(301, { Location: `${pathPart}/${query ? `?${query}` : ''}` }).end();
+        return true;
+      }
+      file = join(file, 'index.html');
+    }
+
     // 폴더거나 없는 경로는 화면 하나짜리 앱이므로 index.html로 보낸다.
     // 다만 확장자가 있는데 없는 파일은 진짜 404다 — 없는 그림에 HTML을 주면 더 헷갈린다.
     if (!existsSync(file) || statSync(file).isDirectory()) {
@@ -75,7 +98,9 @@ export function serveStatic(dir: string) {
      * 오래된 화면이 캐시에서 살아나면 새 서버와 메시지 형식이 어긋난다. 특히 sw.js를
      * 캐시하면 고친 워커가 영영 안 퍼진다.
      */
-    headers['Cache-Control'] = rel.startsWith('/assets/') || rel.startsWith('assets/')
+    const slash = rel.replace(/\\/g, '/');
+    // /bbong/Build/ 의 파일들도 이름이 내용 해시다(유니티 nameFilesAsHashes) — 수십 MB라 특히 캐시가 중요하다.
+    headers['Cache-Control'] = slash.startsWith('/assets/') || slash.startsWith('assets/') || slash.startsWith('/bbong/Build/')
       ? 'public, max-age=31536000, immutable'
       : 'no-cache';
 
