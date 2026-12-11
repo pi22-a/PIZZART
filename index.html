@@ -110,7 +110,7 @@
   .game-card.topping .go { background:#ff7a1a; color:#fff; }
   .game-card.duel:hover { border-color:#d9483b; }
   .game-card.duel .art { background:radial-gradient(circle at 50% 120%, #ff7a1a 0, #8a2a20 45%, #2a1b14 80%); position:relative; }
-  .game-card.duel .logo { font-size:30px; white-space:nowrap; font-weight:900; color:#ffc93c; letter-spacing:.01em;
+  .game-card.duel .logo { position:relative; z-index:1; font-size:30px; white-space:nowrap; font-weight:900; color:#ffc93c; letter-spacing:.01em;
                -webkit-text-stroke:7px #2a1b14; paint-order:stroke fill; }
   .game-card.duel .card { position:absolute; width:34px; height:48px; border-radius:5px; border:3px solid #2a1b14; animation:duel-fan 2.4s ease-in-out infinite; }
   @keyframes duel-fan { 0%,100% { transform:translateY(0) rotate(var(--r)); } 50% { transform:translateY(-5px) rotate(var(--r)); } }
@@ -401,7 +401,8 @@
       <span class="warn">PC 브라우저에서 해주세요 (휴대폰은 조작이 안 돼요)</span>
       <span class="go">시작하기</span>
     </button>
-    <button class="game-card dash" id="pickDash" type="button">
+    <!-- 피자 대시는 잠시 숨겨 둠 (2026-12-11, 피자님 요청). 게임 파일 /dash/ 는 그대로 있다. 다시 보이려면 hidden 과 style 을 지운다. -->
+    <button class="game-card dash" id="pickDash" type="button" hidden style="display:none">
       <div class="art">
         <span class="cone" style="left:14%"></span>
         <span class="cone" style="left:80%"></span>
