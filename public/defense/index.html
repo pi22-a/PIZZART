@@ -38,26 +38,27 @@
   <div class="bar"><div class="fill" id="fill"></div></div>
   <div class="tips">
     처음엔 불러오는 데 조금 걸려요 (다음부턴 빨라요)<br>
-    <b>클릭</b>으로 토핑을 올리고, <b>Space</b>로 웨이브를 시작해요
+    <b>클릭</b>으로 토핑을 올리고, <b>Space</b>로 웨이브 시작, <b>Esc</b>로 메뉴
   </div>
   <div id="mobile">휴대폰에서는 조작이 안 돼요 — PC 브라우저(크롬·엣지)로 들어와 주세요</div>
   <div id="error"></div>
 </div>
-<script src="Build/469d629dcb19f06f996052be813f72f1.loader.js"></script>
+<script src="Build/156af8fae67de59e3b522600be331aa1.loader.js"></script>
 <script>
   var canvas = document.getElementById('unity-canvas');
   var config = {
     arguments: [],
-    dataUrl: "Build/1927acd86cec3022b99cca04294270f2.data.unityweb",
-    frameworkUrl: "Build/908fe6fd14a242bdb59bb866fa0fd015.framework.js.unityweb",
-    codeUrl: "Build/d91404a1d4a3da6e6ca88236117c928a.wasm.unityweb",
+    dataUrl: "Build/ea5b06099edfbad01c7828586a55961b.data.unityweb",
+    frameworkUrl: "Build/183c4a82bc2d638043e460b407cfe53a.framework.js.unityweb",
+    codeUrl: "Build/59129f7d2a6abfa24a09e269088f8b57.wasm.unityweb",
     streamingAssetsUrl: "StreamingAssets",
     companyName: "pi22a",
     productName: "DinoSiege",
     productVersion: "0.1.0",
     // 기록(SaveSystem)이 persistentDataPath 에 파일로 쓴다 — 브라우저에선 IndexedDB 로 내려 보내야 남는다
     autoSyncPersistentDataPath: true,
-    devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+    // 고해상도 화면(레티나 등)에서도 1배로 그린다. 1.5배면 픽셀이 2.25배라 웹에서는 그만큼 무겁다.
+    devicePixelRatio: 1,
   };
   var fill = document.getElementById('fill');
   createUnityInstance(canvas, config, function (progress) {
