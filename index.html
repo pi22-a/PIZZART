@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>PIZZART</title>
+<title>피자게임</title>
 
 <!-- 홈 화면에 깔거나 Play에 TWA로 올리려면 이 둘이 필요하다.
      주소는 전부 상대 경로다 — 도메인이 정해지기 전에도, 터널 주소에서도 그대로 동작한다. -->
@@ -29,11 +29,21 @@
       || navigator.standalone === true || document.referrer.indexOf('android-app://') === 0;
     var direct = !q.has('hub') && (q.has('room') || q.has('seat') || standalone || picked === 'pizzart');
     document.documentElement.dataset.hub = direct ? 'off' : 'on';
-    if (!direct) document.title = '피자게임 — 게임 고르기';
+    document.title = direct ? 'PIZZART' : '피자게임 — 게임 고르기';
   })();
 </script>
 <meta name="theme-color" content="#181818" />
-<meta name="description" content="한 명이 그린 그림을 피자처럼 잘라 나눠 갖고, 내 조각 하나로 정답을 맞히는 파티 게임" />
+<!-- 링크 미리보기(디스코드·카카오톡 등)는 이 값들을 읽는다. 이제 PIZZART 하나가 아니라 게임 모음이므로 사이트 전체를 소개한다.
+     설치한 앱(manifest.webmanifest)은 여전히 PIZZART로 바로 열리므로 그쪽 이름·설명은 그대로 둔다. -->
+<meta name="description" content="피자로 노는 웹게임 모음. 그림 추리 파티 게임 PIZZART부터 뿡파이터즈, 피자를 지켜라!, 피자 대시!, 토핑 대소동!, 셰프의 결투!까지 — 설치 없이 브라우저에서 바로 즐겨요." />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="피자게임" />
+<meta property="og:title" content="피자게임 — 피자로 노는 웹게임 모음" />
+<meta property="og:description" content="피자로 노는 웹게임 모음. 그림 추리 파티 게임 PIZZART부터 뿡파이터즈, 피자를 지켜라!, 피자 대시!, 토핑 대소동!, 셰프의 결투!까지 — 설치 없이 브라우저에서 바로 즐겨요." />
+<meta property="og:url" content="https://pizzagame.app/" />
+<meta property="og:image" content="https://pizzagame.app/icons/icon-512.png" />
+<meta property="og:locale" content="ko_KR" />
+<meta name="twitter:card" content="summary" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
