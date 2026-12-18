@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>포토 퍼즐</title>
-  <link rel="stylesheet" href="style.css?v=0.6.4">
+  <link rel="stylesheet" href="style.css?v=0.7">
 </head>
 <body>
   <!-- 아이콘 모음 -->
@@ -23,6 +23,8 @@
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 6 3 3v2H6v-2l3-3z"/></symbol>
       <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1.2-1.2"/></symbol>
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></symbol>
     </defs>
   </svg>
@@ -69,9 +71,29 @@
       </div>
       <p id="grid-info" class="grid-info"></p>
 
-      <button id="start" class="cta" type="button" disabled>퍼즐 시작</button>
+      <div class="start-row">
+        <button id="start" class="cta" type="button" disabled>혼자 하기</button>
+        <button id="start-multi" class="cta cta-multi" type="button" disabled hidden><svg><use href="#i-users"/></svg>친구랑 같이 하기</button>
+      </div>
       <!-- pizzagame.app/puzzle/ 에서만 보인다 -->
       <a id="hub-link" class="link hub-link" href="/?hub" hidden>← 피자게임의 다른 게임 보기</a>
+    </div>
+
+    <!-- 여럿이 하기: 이름 받기 (방 만들기 / 초대받아 들어오기 둘 다) -->
+    <div id="multi-dlg" class="overlay" hidden>
+      <form id="multi-form" class="card multi-card" autocomplete="off">
+        <div class="multi-badge"><svg><use href="#i-users"/></svg></div>
+        <h2 id="multi-title">친구랑 같이 하기</h2>
+        <p id="multi-desc" class="multi-desc"></p>
+        <label class="field">
+          <span>내 이름</span>
+          <input id="multi-name" maxlength="12" placeholder="친구들에게 보일 이름" required>
+        </label>
+        <p class="multi-note">🔒 방 링크를 받은 사람은 누구나 이 사진을 볼 수 있어요. 사진은 서버에 저장하지 않고, 모두 나가면 지워져요.</p>
+        <p id="multi-error" class="error" hidden></p>
+        <button id="multi-go" class="cta" type="submit">방 만들기</button>
+        <button id="multi-cancel" class="link" type="button">취소</button>
+      </form>
     </div>
   </section>
 
@@ -81,6 +103,7 @@
       <div class="bar-left">
         <button id="btn-back" class="bbtn" type="button" title="처음으로" aria-label="처음으로"><svg><use href="#i-back"/></svg></button>
         <span class="bar-brand"><svg><use href="#i-puzzle"/></svg>포토 퍼즐</span>
+        <div id="players" class="players" hidden></div>
       </div>
 
       <div class="bar-center">
@@ -89,6 +112,9 @@
         </button>
         <button id="btn-shuffle" class="bbtn wide" type="button" title="낱개 조각을 다시 늘어놓기">
           <svg><use href="#i-shuffle"/></svg><span class="lbl">정리</span>
+        </button>
+        <button id="btn-invite" class="bbtn wide invite" type="button" title="친구 부르기" hidden>
+          <svg><use href="#i-link"/></svg><span class="lbl">초대</span>
         </button>
       </div>
 
@@ -109,6 +135,7 @@
         <div id="table"></div>
         <div id="ref" class="ref"><canvas id="ref-canvas"></canvas></div>
       </div>
+      <div id="cursors" class="cursors"></div>
       <div id="ref-float" class="ref-float" hidden><img id="ref-img" alt="원본 그림"></div>
 
       <div class="zoom">
@@ -118,6 +145,7 @@
       </div>
       <p id="hint" class="hint"></p>
       <div id="toast" class="toast" role="status" hidden></div>
+      <div id="net-status" class="net-status" role="status" hidden></div>
       <div id="loading" class="loading" hidden><span class="spinner"></span>퍼즐 조각을 자르는 중…</div>
     </main>
 
@@ -131,6 +159,20 @@
           <button id="btn-new" class="ghost" type="button">다른 사진</button>
         </div>
         <button id="btn-view" class="link" type="button">완성 그림 감상하기</button>
+      </div>
+    </div>
+
+    <div id="invite" class="overlay" hidden>
+      <div class="card invite-card">
+        <h2>친구 부르기</h2>
+        <p class="multi-desc">이 링크를 보내면 같은 퍼즐에 바로 들어와요. 최대 8명.</p>
+        <div class="invite-row">
+          <input id="invite-link" readonly aria-label="초대 링크">
+          <button id="invite-copy" class="url-btn" type="button">복사</button>
+        </div>
+        <p class="invite-code">방 코드 <b id="invite-code"></b></p>
+        <p class="multi-note">🔒 링크를 받은 사람은 누구나 이 사진을 볼 수 있어요. 아는 사람에게만 보내 주세요.</p>
+        <button id="invite-close" class="cta" type="button">퍼즐로 돌아가기</button>
       </div>
     </div>
 
@@ -151,7 +193,7 @@
 
   <canvas id="confetti" hidden></canvas>
 
-  <script src="js/jigsaw.js?v=0.6.4"></script>
-  <script src="js/game.js?v=0.6.4"></script>
+  <script src="js/jigsaw.js?v=0.7"></script>
+  <script src="js/game.js?v=0.7"></script>
 </body>
 </html>
