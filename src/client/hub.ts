@@ -9,6 +9,7 @@
  * 불러오지 않는다 — 불러오는 순간 로비 소켓이 붙기 때문이다.
  *
  * 뿡파이터즈, 피자를 지켜라, 피자 대시, 토핑 대소동, 셰프의 결투는 유니티 웹 빌드라 정적 파일로 /bbong/, /defense/, /dash/, /topping/, /duel/ 에 따로 산다.
+ * 포토 퍼즐은 빌드 없는 HTML/JS 정적 파일로 /puzzle/ 에 산다(원본 저장소 pi22-a/photo-puzzle).
  */
 const KEY = 'pizzagame:game';
 const root = document.documentElement;
@@ -35,6 +36,10 @@ if (root.dataset.hub === 'off') {
   document.getElementById('pickDefense')?.addEventListener('click', () => {
     remember('defense');
     location.href = '/defense/';
+  });
+  document.getElementById('pickPuzzle')?.addEventListener('click', () => {
+    remember('puzzle');
+    location.href = '/puzzle/';
   });
   document.getElementById('pickDash')?.addEventListener('click', () => {
     remember('dash');

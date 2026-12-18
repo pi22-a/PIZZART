@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>포토 퍼즐</title>
+  <link rel="stylesheet" href="style.css?v=0.6.2">
+</head>
+<body>
+  <!-- 아이콘 모음 -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16.5l-5-5L6.5 20"/></symbol>
+      <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+      <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 014.9.6c0 1.7-2.5 2.2-2.5 3.8"/><path d="M12 17h.01"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/><path d="M2 9V4h5M22 9V4h-5M2 15v5h5M22 15v5h-5"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 6 3 3v2H6v-2l3-3z"/></symbol>
+      <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- ───────── 시작 화면 ───────── -->
+  <section id="screen-start" class="screen active">
+    <div class="start-card">
+      <header class="brand">
+        <span class="logo"><svg><use href="#i-puzzle"/></svg></span>
+        <div>
+          <h1>포토 퍼즐</h1>
+          <p class="sub">내 사진으로 만드는 큰 직소 퍼즐</p>
+        </div>
+      </header>
+
+      <div class="step">
+        <span class="step-no">1</span>
+        <span class="step-title">사진 고르기</span>
+      </div>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="image/*" hidden>
+        <div class="drop-empty">
+          <span class="drop-icon"><svg><use href="#i-upload"/></svg></span>
+          <strong>사진을 끌어다 놓거나 눌러서 선택</strong>
+          <span>붙여넣기(Ctrl+V)도 돼요 · 사진은 이 기기 밖으로 나가지 않아요</span>
+        </div>
+        <img id="preview" alt="선택한 사진" hidden>
+      </label>
+      <p id="error" class="error" hidden></p>
+      <button id="sample" class="link" type="button">사진이 없으면 샘플 그림으로 해보기</button>
+
+      <div class="step">
+        <span class="step-no">2</span>
+        <label class="step-title" for="count">조각 수 <small>150~1000</small></label>
+      </div>
+      <div class="count-row">
+        <input id="count" type="number" inputmode="numeric" value="300" step="1" aria-label="조각 수">
+        <div id="presets" class="presets"></div>
+      </div>
+      <p id="grid-info" class="grid-info"></p>
+
+      <button id="start" class="cta" type="button" disabled>퍼즐 시작</button>
+      <!-- pizzagame.app/puzzle/ 에서만 보인다 -->
+      <a id="hub-link" class="link hub-link" href="/?hub" hidden>← 피자게임의 다른 게임 보기</a>
+    </div>
+  </section>
+
+  <!-- ───────── 게임 화면 ───────── -->
+  <section id="screen-game" class="screen">
+    <header class="bar">
+      <div class="bar-left">
+        <button id="btn-back" class="bbtn" type="button" title="처음으로" aria-label="처음으로"><svg><use href="#i-back"/></svg></button>
+        <span class="bar-brand"><svg><use href="#i-puzzle"/></svg>포토 퍼즐</span>
+      </div>
+
+      <div class="bar-center">
+        <button id="btn-ref" class="bbtn wide" type="button" aria-pressed="false" title="마우스를 올리면 잠깐, 누르면 계속 보여요">
+          <svg><use href="#i-image"/></svg><span class="lbl">원본 그림</span><svg class="pin"><use href="#i-pin"/></svg>
+        </button>
+        <button id="btn-shuffle" class="bbtn wide" type="button" title="낱개 조각을 다시 늘어놓기">
+          <svg><use href="#i-shuffle"/></svg><span class="lbl">정리</span>
+        </button>
+      </div>
+
+      <div class="bar-right">
+        <div class="meter" title="진행률">
+          <div class="meter-top"><b id="progress">0%</b><span id="pieces"></span></div>
+          <div class="meter-track"><div id="progress-bar" class="meter-fill"></div></div>
+        </div>
+        <span class="clock"><svg><use href="#i-clock"/></svg><span id="timer">00:00</span></span>
+        <button id="btn-sound" class="bbtn" type="button" aria-pressed="false"><svg><use href="#i-sound"/></svg></button>
+        <button id="btn-full" class="bbtn hide-narrow" type="button" title="전체 화면" aria-label="전체 화면"><svg><use href="#i-full"/></svg></button>
+        <button id="btn-help" class="bbtn" type="button" title="도움말" aria-label="도움말"><svg><use href="#i-help"/></svg></button>
+      </div>
+    </header>
+
+    <main id="stage">
+      <div id="world">
+        <div id="table"></div>
+        <div id="ref" class="ref"><canvas id="ref-canvas"></canvas></div>
+      </div>
+      <div id="ref-float" class="ref-float" hidden><img id="ref-img" alt="원본 그림"></div>
+
+      <div class="zoom">
+        <button id="btn-zoom-in" type="button" title="확대" aria-label="확대"><svg><use href="#i-plus"/></svg></button>
+        <button id="btn-zoom-out" type="button" title="축소" aria-label="축소"><svg><use href="#i-minus"/></svg></button>
+        <button id="btn-fit" type="button" title="전체 보기" aria-label="전체 보기"><svg><use href="#i-fit"/></svg></button>
+      </div>
+      <p id="hint" class="hint"></p>
+      <div id="toast" class="toast" role="status" hidden></div>
+      <div id="loading" class="loading" hidden><span class="spinner"></span>퍼즐 조각을 자르는 중…</div>
+    </main>
+
+    <div id="win" class="overlay" hidden>
+      <div class="card win-card">
+        <div class="win-badge">🎉</div>
+        <h2>완성!</h2>
+        <p id="win-stats"></p>
+        <div class="win-actions">
+          <button id="btn-again" class="cta" type="button">다시 하기</button>
+          <button id="btn-new" class="ghost" type="button">다른 사진</button>
+        </div>
+        <button id="btn-view" class="link" type="button">완성 그림 감상하기</button>
+      </div>
+    </div>
+
+    <div id="help" class="overlay" hidden>
+      <div class="card help-card">
+        <h2>이렇게 해요</h2>
+        <ul class="help-list">
+          <li><b>1단계</b> 테두리 조각만 나와요. 테두리를 한 덩어리로 다 이으면 나머지 조각이 나와요.</li>
+          <li><b>붙이기</b> 맞는 짝을 맞는 방향으로 갖다 대면 "딸깍" 하고 붙어요. 아무 데나 놓으면 안 붙어요.</li>
+          <li><b>원본 그림</b> 버튼에 마우스를 올리면 잠깐, 누르면 계속 보여요. 그림 위에 조각을 올려 놓고 맞춰도 돼요.</li>
+          <li><b>화면 이동</b> 빈 곳을 끌기 · <b>확대</b> 마우스 휠 또는 두 손가락</li>
+          <li><b>정리</b> 낱개 조각을 테이블 가장자리에 다시 줄 맞춰 놓아요.</li>
+        </ul>
+        <button id="btn-help-close" class="cta" type="button">알겠어요</button>
+      </div>
+    </div>
+  </section>
+
+  <canvas id="confetti" hidden></canvas>
+
+  <script src="js/jigsaw.js?v=0.6.2"></script>
+  <script src="js/game.js?v=0.6.2"></script>
+</body>
+</html>

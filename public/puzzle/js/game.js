@@ -1,0 +1,1030 @@
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+
+  // ───────── 설정 ─────────
+  const MIN_PIECES = 150;
+  const MAX_PIECES = 1000;
+  const PRESETS = [150, 300, 500, 750, 1000];
+  const PIECE = 80;              // 조각 하나의 월드 크기(면적 기준 한 변)
+  const PIXEL_BUDGET = 16e6;     // 조각 캔버스 전체 픽셀 상한(메모리 보호)
+  const TABLE_RATIO = 7;         // 테이블 넓이 = 완성 그림 넓이 × 이 값 (조각을 널어 둘 여유 공간)
+  const TABLE_MIN = 2.2;         // 테이블 가로·세로는 완성 그림의 최소 이 배수
+  const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  const ui = {
+    screens: { start: $('#screen-start'), game: $('#screen-game') },
+    drop: $('#drop'), file: $('#file'), dropEmpty: $('#drop .drop-empty'), preview: $('#preview'),
+    error: $('#error'), sample: $('#sample'), start: $('#start'),
+    count: $('#count'), presets: $('#presets'), gridInfo: $('#grid-info'),
+    stage: $('#stage'), world: $('#world'), table: $('#table'),
+    ref: $('#ref'), refCanvas: $('#ref-canvas'), refFloat: $('#ref-float'), refImg: $('#ref-img'), btnRef: $('#btn-ref'),
+    progress: $('#progress'), progressBar: $('#progress-bar'), pieces: $('#pieces'), timer: $('#timer'), loading: $('#loading'),
+    btnBack: $('#btn-back'), btnShuffle: $('#btn-shuffle'),
+    btnFull: $('#btn-full'), btnHelp: $('#btn-help'), help: $('#help'), btnHelpClose: $('#btn-help-close'),
+    btnFit: $('#btn-fit'), btnZoomIn: $('#btn-zoom-in'), btnZoomOut: $('#btn-zoom-out'),
+    win: $('#win'), winStats: $('#win-stats'), btnAgain: $('#btn-again'), btnNew: $('#btn-new'), btnView: $('#btn-view'),
+    confetti: $('#confetti'), btnSound: $('#btn-sound'), toast: $('#toast'), hint: $('#hint'),
+  };
+
+  let source = null;     // HTMLImageElement 또는 canvas
+  let sourceURL = null;
+  let g = null;          // 현재 게임 상태
+  const refState = { pinned: false, peek: false }; // 원본 그림: 고정 / 마우스 올림
+  const hitCtx = document.createElement('canvas').getContext('2d');
+
+  // 같은 seed면 같은 조각 모양·배치 → 나중에 여러 명이 같은 퍼즐을 공유할 때 사용
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ───────── 조각 수 → 행·열 ─────────
+  // 입력한 개수에 가장 가깝고, 조각이 정사각형에 가까운 행×열을 고른다.
+  function chooseGrid(n, aspect) {
+    let best = null;
+    for (let cols = 2; cols <= MAX_PIECES; cols++) {
+      const rows = Math.round(n / cols);
+      if (rows < 2) break;
+      const total = rows * cols;
+      if (total < MIN_PIECES || total > MAX_PIECES) continue;
+      const pieceAspect = (aspect * rows) / cols; // 조각 가로/세로
+      const score = (Math.abs(total - n) / n) * 4 + Math.abs(Math.log(pieceAspect));
+      if (!best || score < best.score) best = { rows, cols, total, pieceAspect, score };
+    }
+    return best;
+  }
+
+  function sourceAspect() {
+    if (!source) return 4 / 3;
+    return (source.naturalWidth || source.width) / (source.naturalHeight || source.height);
+  }
+
+  function readCount() {
+    const v = Math.round(Number(ui.count.value));
+    if (!Number.isFinite(v) || v < MIN_PIECES || v > MAX_PIECES) return null;
+    return v;
+  }
+
+  function updateGridInfo() {
+    const n = readCount();
+    ui.presets.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.n) === n)));
+    if (n == null) {
+      ui.gridInfo.textContent = `${MIN_PIECES}~${MAX_PIECES} 사이 숫자를 넣어 주세요`;
+      ui.gridInfo.classList.add('warn');
+      ui.start.disabled = true;
+      return;
+    }
+    ui.gridInfo.classList.remove('warn');
+    const grid = chooseGrid(n, sourceAspect());
+    ui.gridInfo.textContent = source
+      ? `이 사진은 ${grid.cols} × ${grid.rows} = ${grid.total}조각으로 만들어요`
+      : '사진 비율에 맞춰 가장 가까운 개수로 만들어요';
+    ui.start.disabled = !source;
+  }
+
+  // ───────── 시작 화면 ─────────
+  function buildPresets() {
+    ui.presets.innerHTML = '';
+    for (const n of PRESETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.n = n;
+      b.textContent = n;
+      b.addEventListener('click', () => { ui.count.value = n; updateGridInfo(); });
+      ui.presets.appendChild(b);
+    }
+  }
+
+  function setError(msg) {
+    ui.error.textContent = msg || '';
+    ui.error.hidden = !msg;
+  }
+
+  let loadToken = 0;
+  function loadFile(file) {
+    if (!file) return;
+    const token = ++loadToken;
+    if (file.type && !file.type.startsWith('image/')) {
+      setError('이미지 파일만 쓸 수 있어요.');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      if (token !== loadToken) { URL.revokeObjectURL(url); return; }
+      if (!img.naturalWidth || !img.naturalHeight) { URL.revokeObjectURL(url); setError('크기를 알 수 없는 이미지예요. 다른 사진을 골라 주세요.'); return; }
+      setSource(img, url);
+    };
+    img.onerror = () => {
+      if (token !== loadToken) return;
+      URL.revokeObjectURL(url);
+      setError('이 사진 형식은 브라우저에서 열 수 없어요(아이폰 HEIC 등). JPG나 PNG로 시도해 주세요.');
+    };
+    img.src = url;
+  }
+
+  function setSource(img, url) {
+    if (sourceURL && sourceURL !== url && sourceURL.startsWith('blob:')) URL.revokeObjectURL(sourceURL);
+    source = img;
+    sourceURL = url;
+    ui.preview.src = url;
+    ui.preview.hidden = false;
+    ui.dropEmpty.hidden = true;
+    ui.drop.classList.add('has-image');
+    setError('');
+    updateGridInfo();
+  }
+
+  function makeSample() {
+    loadToken++;
+    const c = document.createElement('canvas');
+    c.width = 1600; c.height = 1100;
+    const x = c.getContext('2d');
+    const sky = x.createLinearGradient(0, 0, 0, c.height);
+    sky.addColorStop(0, '#1d2b64'); sky.addColorStop(0.55, '#f8786b'); sky.addColorStop(1, '#fbd786');
+    x.fillStyle = sky; x.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < 160; i++) {
+      x.fillStyle = `rgba(255,255,255,${Math.random() * 0.8})`;
+      x.beginPath(); x.arc(Math.random() * c.width, Math.random() * 450, Math.random() * 2.5, 0, 7); x.fill();
+    }
+    x.fillStyle = '#fff3c4'; x.beginPath(); x.arc(1150, 560, 140, 0, 7); x.fill();
+    ['#6b3f69', '#4a2c5a', '#2c1d42', '#170f2b'].forEach((col, i) => {
+      x.fillStyle = col; x.beginPath();
+      const base = 620 + i * 120;
+      x.moveTo(0, c.height);
+      for (let px = 0; px <= c.width; px += 80) x.lineTo(px, base - Math.random() * (220 - i * 30));
+      x.lineTo(c.width, c.height); x.fill();
+    });
+    for (let i = 0; i < 60; i++) {
+      const tx = Math.random() * c.width, ty = 960 + Math.random() * 140, s = 30 + Math.random() * 50;
+      x.fillStyle = `hsl(${150 + Math.random() * 40},45%,${12 + Math.random() * 15}%)`;
+      x.beginPath(); x.moveTo(tx, ty - s * 2); x.lineTo(tx - s * 0.6, ty); x.lineTo(tx + s * 0.6, ty); x.fill();
+    }
+    x.font = 'bold 120px sans-serif'; x.textAlign = 'center';
+    x.fillStyle = 'rgba(255,255,255,0.85)'; x.fillText('PHOTO PUZZLE', 800, 260);
+    setSource(c, c.toDataURL('image/jpeg', 0.9));
+  }
+
+  // ───────── 게임 만들기 ─────────
+  function showScreen(name) {
+    for (const [k, el] of Object.entries(ui.screens)) el.classList.toggle('active', k === name);
+  }
+
+  function startGame() {
+    const n = readCount();
+    if (!source || n == null) return;
+    endGame();
+    showScreen('game');
+    ui.loading.hidden = false;
+    // 로딩 문구가 먼저 그려지도록 한 박자 쉬고 생성
+    setTimeout(() => buildGame(n, (Math.random() * 2 ** 32) >>> 0), 30);
+  }
+
+  function buildGame(n, seed) {
+    const rand = mulberry32(seed);
+    const aspect = sourceAspect();
+    const { rows, cols, total, pieceAspect } = chooseGrid(n, aspect);
+    const ph = PIECE / Math.sqrt(pieceAspect);
+    const pw = PIECE * Math.sqrt(pieceAspect);
+    const W = cols * pw, H = rows * ph;
+    const S = Math.min(pw, ph);
+    const pad = Math.ceil(S * Jigsaw.MAX_REACH) + 6; // 탭 + 그림자가 잘리지 않을 여백
+    const cw = pw + 2 * pad, chh = ph + 2 * pad;
+    const R = Math.min(2, Math.max(0.6, Math.sqrt(PIXEL_BUDGET / (total * cw * chh))));
+
+    // 테이블: 완성 그림보다 훨씬 넓게, 화면 비율과 비슷하게
+    const st = ui.stage.getBoundingClientRect();
+    const sa = Math.min(2.2, Math.max(0.6, st.width / Math.max(1, st.height)));
+    let TW = Math.sqrt(W * H * TABLE_RATIO * sa);
+    let TH = TW / sa;
+    TW = Math.max(TW, W * TABLE_MIN); TH = Math.max(TH, H * TABLE_MIN);
+
+    const src = document.createElement('canvas');
+    src.width = Math.round(W * R); src.height = Math.round(H * R);
+    const sctx = src.getContext('2d');
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(source, 0, 0, src.width, src.height);
+
+    Object.assign(ui.table.style, { width: TW + 'px', height: TH + 'px' });
+    ui.world.style.width = TW + 'px';
+    ui.world.style.height = TH + 'px';
+    // 원본 그림(상자 그림): 테이블 한가운데, 완성 크기 그대로
+    ui.refCanvas.width = src.width; ui.refCanvas.height = src.height;
+    ui.refCanvas.getContext('2d').drawImage(src, 0, 0);
+    Object.assign(ui.ref.style, { width: W + 'px', height: H + 'px', transform: `translate(${(TW - W) / 2}px, ${(TH - H) / 2}px)` });
+    ui.refImg.src = sourceURL;
+
+    const tabs = Jigsaw.makeTabs(rows, cols, rand);
+    const grid = new Array(rows * cols);
+    const groups = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const path = Jigsaw.piecePath(r, c, rows, cols, tabs, pw, ph, S, pad);
+        const el = document.createElement('canvas');
+        el.className = 'piece';
+        el.width = Math.ceil(cw * R); el.height = Math.ceil(chh * R);
+        el.style.width = cw + 'px'; el.style.height = chh + 'px';
+        el.style.transform = `translate(${c * pw - pad}px, ${r * ph - pad}px)`;
+        const ctx = el.getContext('2d');
+        ctx.scale(R, R);
+        drawPiece(ctx, path, src, pad - c * pw, pad - r * ph, W, H, R);
+        const edge = r === 0 || c === 0 || r === rows - 1 || c === cols - 1;
+        const p = { r, c, el, path, group: null, edge };
+        grid[r * cols + c] = p;
+        // 처음엔 조각 하나 = 그룹 하나. 그룹 좌표 = 완성 그림의 왼쪽 위가 놓일 자리
+        const G = { x: 0, y: 0, el: document.createElement('div'), pieces: [p], minR: r, maxR: r, minC: c, maxC: c };
+        G.el.className = 'group';
+        G.el.appendChild(el);
+        p.group = G;
+        groups.push(G);
+        G.hidden = false;
+      }
+    }
+    // 1단계: 테두리 조각만 꺼낸다. 안쪽 조각은 테두리가 완성되면 나온다.
+    const edgeCount = groups.filter((G) => G.pieces[0].edge).length;
+    const edgeFirst = edgeCount < groups.length;
+    const visible = edgeFirst ? groups.filter((G) => G.pieces[0].edge) : groups.slice();
+    const reserve = edgeFirst ? groups.filter((G) => !G.pieces[0].edge) : [];
+    reserve.forEach((G) => { G.hidden = true; });
+    shuffle(visible, rand);
+    shuffle(reserve, rand);
+    const frag = document.createDocumentFragment();
+    visible.forEach((G) => frag.appendChild(G.el));
+    ui.world.appendChild(frag);
+
+    g = {
+      seed, rows, cols, total, pw, ph, W, H, S, pad, R, TW, TH, src, grid, groups: visible, reserve, rand,
+      phase: edgeFirst ? 'edge' : 'all', edgeCount,
+      cam: { s: 1, x: 0, y: 0 }, minS: 0.1, maxS: 3,
+      moves: 0, start: performance.now(), elapsed: 0, timerId: 0, done: false,
+      drag: null, pointers: new Map(), mode: null, pan: null, pinch: null, animTimer: 0,
+    };
+    // 가운데는 비워 두고(테두리를 맞출 자리) 그 바깥에 테두리 조각을 뿌린다
+    scatter(visible, false, [centerRect()]);
+    fitAll();
+    refState.pinned = false; refState.peek = false; renderRef();
+    ui.world.classList.remove('done');
+    ui.loading.hidden = true;
+    ui.hint.textContent = (edgeFirst ? '테두리부터! ' : '') + '맞는 짝끼리 갖다 대면 딸깍 · 빈 곳 끌기 = 이동 · 휠 = 확대';
+    if (edgeFirst) showToast(`1단계: 테두리 조각 ${edgeCount}개부터 맞춰 보세요`);
+    let seen = false;
+    try { seen = localStorage.getItem('photo-puzzle-help-seen') === '1'; } catch { /* 무시 */ }
+    if (!seen) openHelp();
+    updateHud();
+    g.timerId = setInterval(updateHud, 250);
+  }
+
+  function endGame() {
+    if (g) { clearInterval(g.timerId); clearTimeout(g.animTimer); }
+    ui.world.querySelectorAll('.group').forEach((el) => el.remove());
+    ui.win.hidden = true;
+    stopConfetti();
+    g = null;
+    refState.pinned = false; refState.peek = false; renderRef();
+  }
+
+  // 조각 한 개 그리기: 그림자 → 그림 → 안쪽 림·베벨 → 바깥 윤곽선 (미리 그려 두고 CSS filter는 안 씀)
+  function drawPiece(ctx, path, src, ox, oy, W, H, R) {
+    // 그림자(캔버스 그림자는 변환 배율을 무시하므로 R을 곱한다)
+    ctx.save();
+    ctx.fillStyle = '#2a2f2c';
+    ctx.shadowColor = 'rgba(12,15,22,0.42)'; ctx.shadowBlur = 4 * R; ctx.shadowOffsetX = 1.5 * R; ctx.shadowOffsetY = 2.5 * R;
+    ctx.fill(path);
+    ctx.shadowColor = 'rgba(10,12,18,0.32)'; ctx.shadowBlur = 1.5 * R; ctx.shadowOffsetX = 0.5 * R; ctx.shadowOffsetY = 1 * R;
+    ctx.fill(path);
+    ctx.restore();
+    // 그림과 안쪽 테두리
+    ctx.save();
+    ctx.clip(path);
+    ctx.drawImage(src, ox, oy, W, H);
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.stroke(path); // 어두운 조각용 안쪽 림
+    ctx.lineWidth = 1.8;
+    ctx.translate(1.1, 1.1); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke(path);
+    ctx.translate(-2.2, -2.2); ctx.strokeStyle = 'rgba(10,12,18,0.45)'; ctx.stroke(path);
+    ctx.restore();
+    // 밝은 조각용 바깥 윤곽선
+    ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(15,18,26,0.55)'; ctx.stroke(path);
+  }
+
+  // 테이블 질감 타일(1024px, 이음새 없음): 밝은 푸른빛 가죽 — 얼룩 + 오돌토돌한 결 + 잔주름 + 잔 노이즈
+  function leatherTile() {
+    const N = 1024, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const x = c.getContext('2d');
+    const wrap = (px, py, r, fn) => { // 가장자리에 걸치면 반대편에도 그려서 타일 이음새를 없앤다
+      for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
+        if (px + ox + r < 0 || px + ox - r > N || py + oy + r < 0 || py + oy - r > N) continue;
+        fn(px + ox, py + oy);
+      }
+    };
+    x.fillStyle = '#6f94b7';
+    x.fillRect(0, 0, N, N);
+    // 1) 큰 얼룩
+    for (let k = 0; k < 500; k++) {
+      const px = Math.random() * N, py = Math.random() * N, r = 30 + Math.random() * 110;
+      const light = Math.random() < 0.5;
+      const a = 0.012 + Math.random() * 0.022;
+      wrap(px, py, r, (X, Y) => {
+        const gr = x.createRadialGradient(X, Y, 0, X, Y, r);
+        gr.addColorStop(0, light ? `rgba(255,255,255,${a})` : `rgba(20,40,70,${a})`);
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = gr; x.beginPath(); x.arc(X, Y, r, 0, Math.PI * 2); x.fill();
+      });
+    }
+    // 2) 가죽 결: 작은 돌기마다 위 밝게·아래 어둡게
+    for (let k = 0; k < 9000; k++) {
+      const px = Math.random() * N, py = Math.random() * N, r = 1.2 + Math.random() * 2.2;
+      wrap(px, py, r + 1, (X, Y) => {
+        x.fillStyle = 'rgba(10,25,45,0.065)'; x.beginPath(); x.arc(X + 0.6, Y + 0.7, r, 0, Math.PI * 2); x.fill();
+        x.fillStyle = 'rgba(255,255,255,0.045)'; x.beginPath(); x.arc(X - 0.4, Y - 0.5, r * 0.85, 0, Math.PI * 2); x.fill();
+      });
+    }
+    // 3) 잔주름
+    x.lineCap = 'round';
+    for (let k = 0; k < 220; k++) {
+      const px = Math.random() * N, py = Math.random() * N, len = 30 + Math.random() * 110;
+      let a = Math.random() * Math.PI * 2;
+      const pts = [[0, 0]];
+      for (let i = 1; i <= 6; i++) { a += (Math.random() - 0.5) * 0.9; const [lx, ly] = pts[i - 1]; pts.push([lx + Math.cos(a) * len / 6, ly + Math.sin(a) * len / 6]); }
+      wrap(px, py, len, (X, Y) => {
+        x.beginPath(); x.moveTo(X, Y);
+        pts.forEach(([lx, ly]) => x.lineTo(X + lx, Y + ly));
+        x.lineWidth = 1.2; x.strokeStyle = 'rgba(15,30,55,0.08)'; x.stroke();
+        x.translate(-0.8, -0.8); x.lineWidth = 0.8; x.strokeStyle = 'rgba(255,255,255,0.06)'; x.stroke(); x.translate(0.8, 0.8);
+      });
+    }
+    // 4) 잔 노이즈
+    const img = x.getImageData(0, 0, N, N);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = (Math.random() - 0.5) * 10;
+      img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+    }
+    x.putImageData(img, 0, 0);
+    return c;
+  }
+
+  // ───────── 배치 ─────────
+  function placeGroup(G) {
+    G.el.style.transform = `translate(${G.x}px, ${G.y}px)`;
+  }
+
+  // 내려놓은 그룹은 테이블 안에 완전히 들어오게.
+  // 들고 있는 동안(loose)은 조각 한 칸만 테이블에 걸쳐 있으면 된다 — 가장자리에 놓인 덩어리
+  // 바깥쪽에도 다른 덩어리를 붙일 수 있도록. 붙은 뒤엔 다시 안으로 밀어 넣는다.
+  function clampGroup(G, loose = false) {
+    const { pw, ph, TW, TH } = g;
+    if (loose) {
+      // 두 조건 중 하나만 만족하면 된다:
+      //  ① 테이블 밖으로 조각 1.2칸까지 나가 있음 (가장자리 덩어리 바깥쪽에 낱개 조각 붙이기)
+      //  ② 덩어리가 테이블에 한 칸 이상 걸쳐 있음 (큰 덩어리를 가장자리 덩어리에 붙이기)
+      const mx = pw * 1.2, my = ph * 1.2;
+      const x0 = Math.min(-mx - G.minC * pw, pw - (G.maxC + 1) * pw);
+      const x1 = Math.max(TW + mx - (G.maxC + 1) * pw, TW - pw - G.minC * pw);
+      const y0 = Math.min(-my - G.minR * ph, ph - (G.maxR + 1) * ph);
+      const y1 = Math.max(TH + my - (G.maxR + 1) * ph, TH - ph - G.minR * ph);
+      G.x = Math.min(x1, Math.max(x0, G.x));
+      G.y = Math.min(y1, Math.max(y0, G.y));
+      return;
+    }
+    G.x = Math.min(TW - (G.maxC + 1) * pw, Math.max(-G.minC * pw, G.x));
+    G.y = Math.min(TH - (G.maxR + 1) * ph, Math.max(-G.minR * ph, G.y));
+  }
+
+  function shuffle(arr, rand) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  // 테두리를 맞출 가운데 빈 자리
+  function centerRect() {
+    const w = g.W * 1.25, h = g.H * 1.25;
+    return { x: (g.TW - w) / 2, y: (g.TH - h) / 2, w, h };
+  }
+
+  // 그룹이 차지한 영역(+여유)
+  function groupRect(G, m = g.pad * 2) {
+    return {
+      x: G.x + G.minC * g.pw - m, y: G.y + G.minR * g.ph - m,
+      w: (G.maxC - G.minC + 1) * g.pw + 2 * m, h: (G.maxR - G.minR + 1) * g.ph + 2 * m,
+    };
+  }
+
+  // 지금 맞추는 중인 덩어리들과 (테두리 단계면) 가운데 자리
+  function busyRects() {
+    const rects = g.groups.filter((G) => G.pieces.length > 1).map((G) => groupRect(G));
+    if (g.phase === 'edge') rects.push(centerRect());
+    return rects;
+  }
+
+  // 낱개 조각들을 테이블 가장자리부터 줄 맞춰 늘어놓는다(바깥 줄부터 채우고 안쪽으로).
+  // 가운데는 비워서 맞출 공간을 남긴다. 어떤 조각이 어느 자리에 갈지는 무작위.
+  const SLOT_GAP = 1.55; // 칸 크기 = 조각 크기 × 이 값 (조각끼리 가깝지만 겹치지 않게)
+  function scatter(list, animate, avoid = []) {
+    const { TW, TH, pw, ph, pad, rand } = g;
+    const n = list.length;
+    if (!n) return;
+    const ix = pad, iy = pad, iw = TW - 2 * pad, ih = TH - 2 * pad;
+    const cx = Math.max(1, Math.floor(iw / (pw * SLOT_GAP)));
+    const cy = Math.max(1, Math.floor(ih / (ph * SLOT_GAP)));
+    const sx = iw / cx, sy = ih / cy;
+    const blocked = (x, y, w, h) => avoid.some((a) => x < a.x + a.w && x + w > a.x && y < a.y + a.h && y + h > a.y);
+    const slots = [];
+    for (let i = 0; i < cx; i++) {
+      for (let j = 0; j < cy; j++) {
+        const x = ix + i * sx, y = iy + j * sy;
+        if (blocked(x, y, sx, sy)) continue;
+        const depth = Math.min(i, cx - 1 - i, j, cy - 1 - j); // 0 = 맨 바깥 줄
+        slots.push({ x, y, depth, tie: rand() });
+      }
+    }
+    slots.sort((a, b) => a.depth - b.depth || a.tie - b.tie);
+    const use = shuffle(slots.slice(0, n), rand);
+    list.forEach((G, k) => {
+      const p = G.pieces[0];
+      let px, py;
+      if (use.length) {
+        const sl = use[k % use.length];
+        const extra = k >= use.length ? 0.35 : 0; // 자리가 모자라면 살짝 비켜 겹쳐 놓기
+        px = sl.x + (sx - pw) / 2 + (rand() - 0.5) * pw * 0.12 + extra * pw;
+        py = sl.y + (sy - ph) / 2 + (rand() - 0.5) * ph * 0.12 + extra * ph;
+      } else {
+        px = rand() * (TW - pw); py = rand() * (TH - ph);
+      }
+      G.x = px - p.c * pw;
+      G.y = py - p.r * ph;
+      clampGroup(G);
+    });
+    if (animate) {
+      ui.world.classList.add('anim');
+      clearTimeout(g.animTimer);
+      g.animTimer = setTimeout(() => ui.world.classList.remove('anim'), 450);
+    }
+    list.forEach(placeGroup);
+  }
+
+  // 2단계: 테두리가 한 덩어리로 완성되면 안쪽 조각을 빈 곳에 꺼내 놓는다
+  function releaseInterior(frame) {
+    const list = g.reserve;
+    g.reserve = [];
+    g.phase = 'all';
+    list.forEach((G) => { G.hidden = false; G.el.classList.add('appear'); });
+    scatter(list, false, [groupRect(frame, g.pad * 3), ...g.groups.filter((G) => G !== frame).map((G) => groupRect(G))]);
+    const frag = document.createDocumentFragment();
+    list.forEach((G) => frag.appendChild(G.el));
+    ui.world.insertBefore(frag, frame.el); // 테두리 덩어리보다 아래에
+    g.groups.splice(g.groups.indexOf(frame), 0, ...list);
+    setTimeout(() => list.forEach((G) => G.el.classList.remove('appear')), 700);
+    playChime();
+    ui.hint.textContent = '안쪽 조각을 맞춰 완성하세요 · 빈 곳 드래그 = 이동 · 휠/두 손가락 = 확대';
+    showToast(`테두리 완성! 나머지 조각 ${list.length}개가 나왔어요`);
+    fitAll();
+  }
+
+  let toastTimer = 0;
+  function showToast(msg) {
+    ui.toast.textContent = msg;
+    ui.toast.hidden = false;
+    ui.toast.classList.remove('show'); void ui.toast.offsetWidth; ui.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 3500);
+  }
+
+  // ───────── 카메라(확대·이동) ─────────
+  function applyCam() {
+    const { cam } = g;
+    ui.world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
+  }
+
+  function clampCam() {
+    const st = ui.stage.getBoundingClientRect();
+    const { cam, TW, TH } = g;
+    cam.s = Math.min(g.maxS, Math.max(g.minS, cam.s));
+    // 테이블이 화면 가운데를 벗어나 완전히 사라지지 않게
+    cam.x = Math.min(st.width / 2, Math.max(st.width / 2 - TW * cam.s, cam.x));
+    cam.y = Math.min(st.height / 2, Math.max(st.height / 2 - TH * cam.s, cam.y));
+  }
+
+  // 화면 가장자리의 확대 버튼(왼쪽 아래)·안내 문구(아래)에 조각이 가리지 않도록 여백을 둔다
+  const FIT_INSET = { l: 66, r: 14, t: 14, b: 50 };
+  function fitRect(x, y, w, h, margin = 1) {
+    const st = ui.stage.getBoundingClientRect();
+    const narrow = st.width < 560;
+    const ins = narrow ? { l: 8, r: 8, t: 8, b: 60 } : FIT_INSET;
+    const aw = Math.max(50, st.width - ins.l - ins.r), ah = Math.max(50, st.height - ins.t - ins.b);
+    const s = Math.min(aw / w, ah / h) * margin;
+    g.cam.s = s;
+    g.cam.x = ins.l + (aw - w * s) / 2 - x * s;
+    g.cam.y = ins.t + (ah - h * s) / 2 - y * s;
+    clampCam();
+    applyCam();
+  }
+
+  function fitAll() {
+    const st = ui.stage.getBoundingClientRect();
+    g.minS = Math.min(st.width / g.TW, st.height / g.TH) * 0.6;
+    fitRect(0, 0, g.TW, g.TH);
+  }
+
+  function zoomAt(sx, sy, factor) {
+    const { cam } = g;
+    const wx = (sx - cam.x) / cam.s, wy = (sy - cam.y) / cam.s;
+    cam.s = Math.min(g.maxS, Math.max(g.minS, cam.s * factor));
+    cam.x = sx - wx * cam.s;
+    cam.y = sy - wy * cam.s;
+    clampCam();
+    applyCam();
+  }
+
+  function stagePoint(e) {
+    const st = ui.stage.getBoundingClientRect();
+    return { x: e.clientX - st.left, y: e.clientY - st.top };
+  }
+
+  function toWorld(sp) {
+    return { x: (sp.x - g.cam.x) / g.cam.s, y: (sp.y - g.cam.y) / g.cam.s };
+  }
+
+  // ───────── 조각 집기 ─────────
+  function pieceAt(r, c) {
+    if (r < 0 || c < 0 || r >= g.rows || c >= g.cols) return null;
+    return g.grid[r * g.cols + c];
+  }
+
+  function groupAt(pt) {
+    const { pw, ph, pad } = g;
+    for (let i = g.groups.length - 1; i >= 0; i--) {
+      const G = g.groups[i];
+      const lx = pt.x - G.x, ly = pt.y - G.y;
+      if (lx < G.minC * pw - pad || lx > (G.maxC + 1) * pw + pad || ly < G.minR * ph - pad || ly > (G.maxR + 1) * ph + pad) continue;
+      const c0 = Math.floor(lx / pw), r0 = Math.floor(ly / ph);
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const p = pieceAt(r0 + dr, c0 + dc);
+          if (!p || p.group !== G) continue;
+          if (hitCtx.isPointInPath(p.path, lx - (p.c * pw - pad), ly - (p.r * ph - pad))) return G;
+        }
+      }
+    }
+    return null;
+  }
+
+  function bringToTop(G) {
+    const i = g.groups.indexOf(G);
+    if (i !== g.groups.length - 1) {
+      g.groups.splice(i, 1);
+      g.groups.push(G);
+    }
+    ui.world.appendChild(G.el);
+  }
+
+  // ───────── 결합 ─────────
+  // 맞닿아야 할 이웃 조각이 다른 그룹에 있고, 두 그룹의 기준점이 거의 같으면 합친다.
+  function snapTolerance() {
+    return Math.min(g.S * 0.45, Math.max(g.S * 0.22, 14 / g.cam.s));
+  }
+
+  function tryMerge(G) {
+    const tol = snapTolerance();
+    let merged = 0;
+    let again = true;
+    while (again) {
+      again = false;
+      outer: for (const p of G.pieces) {
+        for (const [dr, dc] of DIRS) {
+          const nb = pieceAt(p.r + dr, p.c + dc);
+          if (!nb || nb.group === G || nb.group.hidden) continue;
+          const H = nb.group;
+          if (Math.hypot(G.x - H.x, G.y - H.y) < tol) {
+            G = mergeInto(H, G);
+            merged++;
+            again = true;
+            break outer;
+          }
+        }
+      }
+    }
+    return { G, merged };
+  }
+
+  // moving 그룹을 base 위치에 딱 맞춰 붙인다. 조각이 더 많은 쪽 DOM을 남긴다.
+  function mergeInto(base, moving) {
+    const x = base.x, y = base.y;
+    const [keep, gone] = base.pieces.length >= moving.pieces.length ? [base, moving] : [moving, base];
+    keep.x = x; keep.y = y;
+    for (const p of gone.pieces) {
+      p.group = keep;
+      keep.pieces.push(p);
+      keep.el.appendChild(p.el);
+    }
+    keep.minR = Math.min(keep.minR, gone.minR); keep.maxR = Math.max(keep.maxR, gone.maxR);
+    keep.minC = Math.min(keep.minC, gone.minC); keep.maxC = Math.max(keep.maxC, gone.maxC);
+    g.groups.splice(g.groups.indexOf(gone), 1);
+    gone.el.remove();
+    placeGroup(keep);
+    bringToTop(keep);
+    return keep;
+  }
+
+  // ───────── 입력 ─────────
+  function onDown(e) {
+    if (!g) return;
+    // 테이블 위에 떠 있는 버튼(확대/축소 등)은 버튼 자신이 처리하게 둔다.
+    // 여기서 포인터를 잡아 버리면 click이 버튼까지 가지 않는다.
+    if (e.target.closest('button')) return;
+    const sp = stagePoint(e);
+    g.pointers.set(e.pointerId, sp);
+    try { ui.stage.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 등 */ }
+
+    if (g.pointers.size === 2) {
+      // 두 손가락 → 확대/축소. 들고 있던 조각은 그 자리에 내려놓는다
+      if (g.drag) dropDrag(false);
+      const [a, b] = [...g.pointers.values()];
+      g.mode = 'pinch';
+      g.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      return;
+    }
+    if (g.pointers.size > 2) return;
+
+    const leftOrTouch = e.pointerType !== 'mouse' || e.button === 0;
+    const G = !g.done && leftOrTouch ? groupAt(toWorld(sp)) : null;
+    if (G) {
+      e.preventDefault();
+      bringToTop(G);
+      G.el.classList.add('lifted');
+      const w = toWorld(sp);
+      g.drag = { G, id: e.pointerId, dx: w.x - G.x, dy: w.y - G.y };
+      g.mode = 'drag';
+    } else {
+      g.mode = 'pan';
+      g.pan = { id: e.pointerId, sx: sp.x, sy: sp.y, cx: g.cam.x, cy: g.cam.y };
+      ui.stage.classList.add('panning');
+    }
+  }
+
+  function onMove(e) {
+    if (!g || !g.pointers.has(e.pointerId)) return;
+    const sp = stagePoint(e);
+    g.pointers.set(e.pointerId, sp);
+    if (g.mode === 'drag' && g.drag && e.pointerId === g.drag.id) {
+      const w = toWorld(sp);
+      const { G } = g.drag;
+      G.x = w.x - g.drag.dx;
+      G.y = w.y - g.drag.dy;
+      clampGroup(G, true);
+      placeGroup(G);
+    } else if (g.mode === 'pan' && g.pan && e.pointerId === g.pan.id) {
+      g.cam.x = g.pan.cx + (sp.x - g.pan.sx);
+      g.cam.y = g.pan.cy + (sp.y - g.pan.sy);
+      clampCam();
+      applyCam();
+    } else if (g.mode === 'pinch' && g.pointers.size >= 2) {
+      const [a, b] = [...g.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      g.cam.x += mx - g.pinch.mx;
+      g.cam.y += my - g.pinch.my;
+      zoomAt(mx, my, d / g.pinch.d);
+      g.pinch = { d, mx, my };
+    }
+  }
+
+  function onUp(e, cancelled = false) {
+    if (!g || !g.pointers.has(e.pointerId)) return;
+    g.pointers.delete(e.pointerId);
+    if (g.mode === 'drag' && g.drag && e.pointerId === g.drag.id) {
+      dropDrag(!cancelled);
+      g.mode = null;
+    } else if (g.mode === 'pan' && g.pan && e.pointerId === g.pan.id) {
+      const moved = Math.hypot(e.clientX - ui.stage.getBoundingClientRect().left - g.pan.sx, e.clientY - ui.stage.getBoundingClientRect().top - g.pan.sy);
+      if (g.done && moved < 6) ui.win.hidden = false; // 감상 중 탭 → 완성 창 다시
+      g.mode = null; g.pan = null;
+    } else if (g.mode === 'pinch' && g.pointers.size < 2) {
+      g.mode = null; g.pinch = null;
+      // 남은 손가락 하나로 이어서 화면 이동
+      const rest = [...g.pointers.entries()][0];
+      if (rest) { g.mode = 'pan'; g.pan = { id: rest[0], sx: rest[1].x, sy: rest[1].y, cx: g.cam.x, cy: g.cam.y }; }
+    }
+    if (g.mode !== 'pan') ui.stage.classList.remove('panning');
+  }
+
+  function dropDrag(allowMerge) {
+    const { G } = g.drag;
+    g.drag = null;
+    G.el.classList.remove('lifted');
+    g.moves++;
+    if (!allowMerge) { clampGroup(G); placeGroup(G); }
+    if (allowMerge) {
+      // 원본 그림을 펼쳐 둔 상태면, 그림 속 제자리 근처에 놓은 조각은 그 자리에 딱 맞춰 앉힌다
+      let onRef = false;
+      if (refState.pinned) {
+        const rx = (g.TW - g.W) / 2, ry = (g.TH - g.H) / 2;
+        if (Math.hypot(G.x - rx, G.y - ry) < snapTolerance() && (G.x !== rx || G.y !== ry)) {
+          G.x = rx; G.y = ry; placeGroup(G); onRef = true;
+        }
+      }
+      const res = tryMerge(G);
+      if (!res.merged) { clampGroup(G); placeGroup(G); }
+      if (onRef && !res.merged) {
+        playClick();
+        G.el.classList.remove('snap'); void G.el.offsetWidth; G.el.classList.add('snap');
+      }
+      if (res.merged) {
+        const bx = res.G.x, by = res.G.y;
+        clampGroup(res.G);
+        if (bx !== res.G.x || by !== res.G.y) { // 테이블 밖으로 삐져나왔으면 부드럽게 밀어 넣기
+          res.G.el.style.transition = 'transform .25s ease';
+          placeGroup(res.G);
+          setTimeout(() => { res.G.el.style.transition = ''; }, 260);
+        }
+        playClick();
+        res.G.el.classList.remove('snap'); void res.G.el.offsetWidth; res.G.el.classList.add('snap');
+        if (navigator.vibrate) navigator.vibrate(12);
+        if (g.phase === 'edge' && res.G.pieces.length === g.edgeCount) releaseInterior(res.G);
+        else if (g.phase === 'all' && g.groups.length === 1) win();
+      }
+    }
+    updateHud();
+  }
+
+  function cancelAll() {
+    if (!g) return;
+    if (g.drag) dropDrag(false);
+    g.pointers.clear();
+    g.mode = null; g.pan = null; g.pinch = null;
+    ui.stage.classList.remove('panning');
+  }
+
+  // ───────── 소리: 짧은 "딸깍" ─────────
+  let audio = null;
+  let muted = false;
+  try { muted = localStorage.getItem('photo-puzzle-muted') === '1'; } catch { /* 무시 */ }
+  function renderSound() {
+    ui.btnSound.querySelector('use').setAttribute('href', muted ? '#i-mute' : '#i-sound');
+    ui.btnSound.title = muted ? '소리 켜기' : '음소거';
+    ui.btnSound.setAttribute('aria-label', ui.btnSound.title);
+    ui.btnSound.setAttribute('aria-pressed', String(muted));
+  }
+  function getAudio() {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    return audio;
+  }
+  // 테두리 완성: 밝은 두 음
+  function playChime() {
+    if (muted) return;
+    try {
+      const ac = getAudio(), t = ac.currentTime;
+      [880, 1318.5].forEach((f, i) => {
+        const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+        const gn = ac.createGain();
+        gn.gain.setValueAtTime(0.0001, t + i * 0.12);
+        gn.gain.exponentialRampToValueAtTime(0.2, t + i * 0.12 + 0.01);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.12 + 0.5);
+        o.connect(gn).connect(ac.destination);
+        o.start(t + i * 0.12); o.stop(t + i * 0.12 + 0.55);
+      });
+    } catch { /* 소리 없이 진행 */ }
+  }
+  function playClick() {
+    if (muted) return;
+    try {
+      getAudio();
+      const t = audio.currentTime;
+      // 1) 딱딱한 표면 부딪히는 짧은 잡음
+      const len = Math.floor(audio.sampleRate * 0.03);
+      const buf = audio.createBuffer(1, len, audio.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 6);
+      const noise = audio.createBufferSource(); noise.buffer = buf;
+      const bp = audio.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 1.2;
+      const ng = audio.createGain(); ng.gain.value = 0.55;
+      noise.connect(bp).connect(ng).connect(audio.destination);
+      noise.start(t);
+      // 2) 나무 울림 같은 짧은 톤
+      const osc = audio.createOscillator(); osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1500, t);
+      osc.frequency.exponentialRampToValueAtTime(700, t + 0.05);
+      const og = audio.createGain();
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(0.25, t + 0.003);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+      osc.connect(og).connect(audio.destination);
+      osc.start(t); osc.stop(t + 0.08);
+    } catch { /* 소리 없이 진행 */ }
+  }
+
+  // ───────── HUD / 완성 ─────────
+  function fmt(ms) {
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    const mm = String(m).padStart(2, '0'), sss = String(ss).padStart(2, '0');
+    return h ? `${h}:${mm}:${sss}` : `${mm}:${sss}`;
+  }
+
+  function updateHud() {
+    if (!g) return;
+    if (!g.done) g.elapsed = performance.now() - g.start;
+    let pct;
+    if (g.phase === 'edge') {
+      const joined = g.edgeCount - g.groups.length;
+      pct = Math.floor((joined / Math.max(1, g.edgeCount - 1)) * 100);
+      ui.progress.textContent = `테두리 ${pct}%`;
+      ui.pieces.textContent = `${g.edgeCount}조각 · 덩어리 ${g.groups.length}`;
+    } else {
+      const joined = g.total - g.groups.length; // 지금까지 이어 붙인 횟수
+      pct = Math.floor((joined / (g.total - 1)) * 100);
+      ui.progress.textContent = `${pct}%`;
+      ui.pieces.textContent = `${g.total}조각 · 덩어리 ${g.groups.length}`;
+    }
+    ui.progressBar.style.width = pct + '%';
+    ui.progressBar.style.background = g.phase === 'edge' ? '' : 'linear-gradient(90deg, #7ee0a8, #2fb67c)';
+    ui.timer.textContent = fmt(g.elapsed);
+  }
+
+  function win() {
+    g.done = true;
+    clearInterval(g.timerId);
+    updateHud();
+    const G = g.groups[0];
+    // 조각 경계선이 사라지고 원본 그림이 드러나게
+    const clean = document.createElement('canvas');
+    clean.className = 'clean';
+    clean.width = g.src.width; clean.height = g.src.height;
+    clean.style.width = g.W + 'px'; clean.style.height = g.H + 'px';
+    clean.getContext('2d').drawImage(g.src, 0, 0);
+    G.el.appendChild(clean);
+    ui.world.classList.add('done');
+    refState.pinned = false; refState.peek = false; renderRef();
+    fitRect(G.x, G.y, g.W, g.H, 0.85);
+    const key = `photo-puzzle-best-${g.total}`;
+    let prev = 0;
+    try { prev = Number(localStorage.getItem(key)) || 0; } catch { /* 저장소 막힘 */ }
+    const best = !prev || g.elapsed < prev;
+    if (best) { try { localStorage.setItem(key, String(Math.round(g.elapsed))); } catch { /* 무시 */ } }
+    ui.winStats.innerHTML =
+      `${g.total}조각 · ${fmt(g.elapsed)} · ${g.moves}번 이동` +
+      (best ? '<br><b>새 최고 기록!</b>' : `<br>최고 기록 ${fmt(prev)}`);
+    startConfetti();
+    setTimeout(() => { if (g && g.done) ui.win.hidden = false; }, 1100);
+  }
+
+  // ───────── 원본 그림 보기 ─────────
+  // 마우스를 올리면 잠깐(peek), 누르면 계속(pinned). 테이블 가운데에 깔려서 그 위에 조각을 올릴 수 있다.
+  function renderRef() {
+    const live = !!g && !g.done;
+    const show = live && (refState.pinned || refState.peek);
+    ui.btnRef.setAttribute('aria-pressed', String(live && refState.pinned));
+    ui.btnRef.classList.toggle('peek', live && refState.peek);
+    ui.btnRef.title = refState.pinned ? '원본 그림 치우기' : '마우스를 올리면 잠깐, 누르면 계속 보여요';
+    ui.ref.classList.toggle('show', show);
+    ui.ref.classList.toggle('peek', show && !refState.pinned);
+    // 잠깐 보기인데 테이블 가운데가 화면에 거의 안 보이면, 화면 가운데에 띄워서 보여준다
+    let float = false;
+    if (show && !refState.pinned) {
+      const vis = refVisibleShare();
+      float = vis.share < 0.6 || vis.px < 160;
+    }
+    ui.refFloat.hidden = !float;
+  }
+  function refVisibleShare() {
+    const st = ui.stage.getBoundingClientRect();
+    const { s, x, y } = g.cam;
+    const l = x + ((g.TW - g.W) / 2) * s, t = y + ((g.TH - g.H) / 2) * s;
+    const w = g.W * s, h = g.H * s;
+    const iw = Math.max(0, Math.min(st.width, l + w) - Math.max(0, l));
+    const ih = Math.max(0, Math.min(st.height, t + h) - Math.max(0, t));
+    return { share: (iw * ih) / Math.max(1, w * h), px: Math.min(w, h) };
+  }
+
+  function openHelp() { ui.help.hidden = false; ui.btnHelpClose.focus(); }
+  function closeHelp() {
+    ui.help.hidden = true;
+    try { localStorage.setItem('photo-puzzle-help-seen', '1'); } catch { /* 무시 */ }
+  }
+
+  // ───────── 축하 효과 ─────────
+  let confettiRAF = 0;
+  function startConfetti() {
+    const cv = ui.confetti, ctx = cv.getContext('2d');
+    cv.width = innerWidth; cv.height = innerHeight; cv.hidden = false;
+    const colors = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#c77dff'];
+    const parts = Array.from({ length: 180 }, () => ({
+      x: Math.random() * cv.width, y: -20 - Math.random() * cv.height * 0.5,
+      vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 4,
+      s: 5 + Math.random() * 6, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3,
+      c: colors[Math.floor(Math.random() * colors.length)],
+    }));
+    const t0 = performance.now();
+    const tick = (t) => {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      for (const q of parts) {
+        q.x += q.vx; q.y += q.vy; q.a += q.va; q.vy += 0.03;
+        ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.a);
+        ctx.fillStyle = q.c; ctx.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2);
+        ctx.restore();
+      }
+      if (t - t0 < 4000) confettiRAF = requestAnimationFrame(tick); else stopConfetti();
+    };
+    confettiRAF = requestAnimationFrame(tick);
+  }
+  function stopConfetti() {
+    cancelAnimationFrame(confettiRAF);
+    ui.confetti.hidden = true;
+  }
+
+  // ───────── 이벤트 연결 ─────────
+  ui.file.addEventListener('change', () => { loadFile(ui.file.files[0]); ui.file.value = ''; });
+  ui.drop.addEventListener('dragover', (e) => { e.preventDefault(); ui.drop.classList.add('over'); });
+  ui.drop.addEventListener('dragleave', () => ui.drop.classList.remove('over'));
+  ui.drop.addEventListener('drop', (e) => {
+    e.preventDefault(); ui.drop.classList.remove('over');
+    loadFile(e.dataTransfer.files[0]);
+  });
+  ui.drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ui.file.click(); } });
+  document.addEventListener('paste', (e) => {
+    if (!ui.screens.start.classList.contains('active')) return;
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+    if (item) loadFile(item.getAsFile());
+  });
+  ui.sample.addEventListener('click', makeSample);
+  ui.count.addEventListener('input', updateGridInfo);
+  ui.count.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ui.start.disabled) startGame(); });
+  ui.start.addEventListener('click', startGame);
+
+  ui.stage.addEventListener('pointerdown', onDown);
+  ui.stage.addEventListener('pointermove', onMove);
+  ui.stage.addEventListener('pointerup', (e) => onUp(e, false));
+  ui.stage.addEventListener('pointercancel', (e) => onUp(e, true));
+  ui.stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  ui.stage.addEventListener('wheel', (e) => {
+    if (!g) return;
+    e.preventDefault();
+    const sp = stagePoint(e);
+    zoomAt(sp.x, sp.y, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
+  }, { passive: false });
+  addEventListener('blur', cancelAll);
+
+  ui.btnBack.addEventListener('click', () => {
+    cancelAll();
+    if (g && !g.done && g.groups.length < g.total && !confirm('진행 중인 퍼즐을 그만둘까요?')) return;
+    endGame();
+    showScreen('start');
+  });
+  ui.btnRef.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { refState.peek = true; renderRef(); } });
+  ui.btnRef.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { refState.peek = false; renderRef(); } });
+  ui.btnRef.addEventListener('click', () => {
+    if (!g || g.done) return;
+    refState.pinned = !refState.pinned;
+    refState.peek = false; // 누른 뒤에는 고정 상태만 따른다 (풀면 바로 사라짐)
+    renderRef();
+    if (refState.pinned && refVisibleShare().share < 0.3) showToast('원본 그림을 테이블 가운데에 펼쳤어요');
+  });
+  ui.btnHelp.addEventListener('click', openHelp);
+  ui.btnHelpClose.addEventListener('click', closeHelp);
+  ui.help.addEventListener('click', (e) => { if (e.target === ui.help) closeHelp(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.help.hidden) closeHelp(); });
+  ui.btnFull.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  });
+  if (!document.documentElement.requestFullscreen) ui.btnFull.hidden = true;
+  ui.btnShuffle.addEventListener('click', () => {
+    if (g && !g.done) scatter(g.groups.filter((G) => G.pieces.length === 1), true, busyRects());
+  });
+  ui.btnSound.addEventListener('click', () => {
+    muted = !muted;
+    try { localStorage.setItem('photo-puzzle-muted', muted ? '1' : '0'); } catch { /* 무시 */ }
+    renderSound();
+    if (!muted) playClick(); // 켰을 때 소리 확인
+  });
+  ui.btnFit.addEventListener('click', () => { if (g) fitAll(); });
+  const zoomCenter = (f) => { if (!g) return; const st = ui.stage.getBoundingClientRect(); zoomAt(st.width / 2, st.height / 2, f); };
+  ui.btnZoomIn.addEventListener('click', () => zoomCenter(1.4));
+  ui.btnZoomOut.addEventListener('click', () => zoomCenter(1 / 1.4));
+  ui.btnAgain.addEventListener('click', startGame);
+  ui.btnNew.addEventListener('click', () => { endGame(); showScreen('start'); });
+  ui.btnView.addEventListener('click', () => { ui.win.hidden = true; });
+  addEventListener('resize', () => { if (g) { clampCam(); applyCam(); } });
+
+  // pizzagame.app/puzzle/ 로 올라가 있을 때만 게임 고르기로 돌아가는 링크를 보인다
+  if (location.pathname.startsWith('/puzzle')) $('#hub-link').hidden = false;
+  ui.count.min = MIN_PIECES; ui.count.max = MAX_PIECES;
+  // 큰 질감 이미지는 data URL이면 CSS에서 무시될 수 있어 blob URL로 넘긴다
+  // 시작 화면과 테이블이 같은 질감을 쓰도록 루트에 건다
+  leatherTile().toBlob((b) => { if (b) document.documentElement.style.setProperty('--leather', `url(${URL.createObjectURL(b)})`); }, 'image/png');
+  buildPresets();
+  updateGridInfo();
+  renderSound();
+  window.__puzzleDebug = () => g; // 자동 테스트용
+  window.__puzzleHit = (x, y) => groupAt({ x, y });
+})();
