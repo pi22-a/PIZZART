@@ -23,7 +23,7 @@
     stage: $('#stage'), world: $('#world'), table: $('#table'),
     ref: $('#ref'), refCanvas: $('#ref-canvas'), refFloat: $('#ref-float'), refImg: $('#ref-img'), btnRef: $('#btn-ref'),
     progress: $('#progress'), progressBar: $('#progress-bar'), pieces: $('#pieces'), timer: $('#timer'), loading: $('#loading'),
-    btnBack: $('#btn-back'), btnShuffle: $('#btn-shuffle'),
+    btnBack: $('#btn-back'), btnShuffle: $('#btn-shuffle'), btnReveal: $('#btn-reveal'),
     btnFull: $('#btn-full'), btnHelp: $('#btn-help'), help: $('#help'), btnHelpClose: $('#btn-help-close'),
     win: $('#win'), winStats: $('#win-stats'), btnAgain: $('#btn-again'), btnNew: $('#btn-new'), btnView: $('#btn-view'),
     confetti: $('#confetti'), btnSound: $('#btn-sound'), toast: $('#toast'), hint: $('#hint'),
@@ -573,16 +573,16 @@
   }
 
   // 2단계: 테두리가 한 덩어리로 완성되면 안쪽 조각을 빈 곳에 꺼내 놓는다
-  function releaseInterior(frame) {
+  function releaseInterior(frame, early = false) {
     layoutInterior(frame);
-    showInterior(frame);
+    showInterior(frame, early);
   }
   // 안쪽 조각 자리 계산(테두리 덩어리와 맞추는 중인 덩어리는 피해서)
   function layoutInterior(frame) {
     scatter(g.reserve, false, [groupRect(frame, g.pad * 3), ...g.groups.filter((G) => G !== frame).map((G) => groupRect(G))]);
   }
   // 계산해 둔 자리에 안쪽 조각을 꺼내 놓는다
-  function showInterior(frame) {
+  function showInterior(frame, early = false) {
     const list = g.reserve;
     g.reserve = [];
     g.phase = 'all';
@@ -593,8 +593,9 @@
     g.groups.splice(g.groups.indexOf(frame), 0, ...list);
     setTimeout(() => list.forEach((G) => G.el.classList.remove('appear')), 700);
     playChime();
-    ui.hint.textContent = '안쪽 조각을 맞춰 완성하세요 · 휠/두 손가락 = 확대';
-    showToast(`테두리 완성! 나머지 조각 ${list.length}개가 나왔어요`);
+    ui.hint.textContent = (early ? '모든 조각이 나왔어요' : '안쪽 조각을 맞춰 완성하세요') + ' · 휠/두 손가락 = 확대';
+    showToast(early ? `나머지 조각 ${list.length}개를 모두 꺼냈어요` : `테두리 완성! 나머지 조각 ${list.length}개가 나왔어요`);
+    updateHud();
     if (!g.drag) fitAll();
   }
 
@@ -987,12 +988,13 @@
 
   function updateHud() {
     if (!g) return;
+    ui.btnReveal.hidden = !(g.phase === 'edge' && g.reserve.length && !g.done);
     if (!g.done) g.elapsed = performance.now() - g.start;
     let pct;
     if (g.phase === 'edge') {
       const joined = g.edgeCount - g.groups.length;
       pct = Math.floor((joined / Math.max(1, g.edgeCount - 1)) * 100);
-      ui.progress.textContent = `테두리 ${pct}%`;
+      ui.progress.innerHTML = `<span class="pf">테두리 </span>${pct}%`; // 폰에선 "테두리"를 숨겨 자리를 아낀다
       ui.pieces.textContent = `${g.edgeCount}조각 · 덩어리 ${g.groups.length}`;
     } else {
       const joined = g.total - g.groups.length; // 지금까지 이어 붙인 횟수
@@ -1271,8 +1273,7 @@
       case 'released': {
         if (!g) return;
         m.pos.forEach(([gid, x, y]) => { const G = g.byId.get(gid); if (G) { G.x = x; G.y = y; } });
-        showInterior(biggest());
-        updateHud();
+        showInterior(biggest(), !!m.early);
         return;
       }
       case 'cur': return drawCursor(m.pid, m.x, m.y);
@@ -1614,6 +1615,18 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   });
   if (!document.documentElement.requestFullscreen) ui.btnFull.hidden = true;
+  // 테두리부터 안 하는 사람용: 나머지 조각을 지금 다 꺼낸다(되돌리기 없음)
+  ui.btnReveal.addEventListener('click', () => {
+    if (!g || g.done || g.phase !== 'edge' || !g.reserve.length) return;
+    if (net) {
+      if (!confirm('같이 하는 모두의 화면에 나머지 조각이 전부 나와요. 꺼낼까요?')) return;
+      ui.btnReveal.disabled = true; // 서버가 꺼낼 때까지(누른 사람이 자리를 계산해 보낸다)
+      setTimeout(() => { ui.btnReveal.disabled = false; }, 3000);
+      net.send({ t: 'reveal' });
+      return;
+    }
+    releaseInterior(biggest(), true);
+  });
   ui.btnShuffle.addEventListener('click', () => {
     if (!g || g.done) return;
     const list = g.groups.filter((G) => G.pieces.length === 1 && !(net && heldByOther(G.id)) && !(g.drag && g.drag.G === G));

@@ -362,6 +362,7 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 }
 .players .pl-count { display: none; }
 @media (max-width: 520px) {
+  #progress .pf { display: none; }
   /* 여럿이 하기일 때 폰 화면: 얼굴 대신 인원수, 시계는 숨김(끝나면 결과에 나온다) */
   .players .pl { display: none; }
   .players .pl-count {
@@ -371,4 +372,11 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
   .players .pl-count svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; }
   .bar:has(#btn-invite:not([hidden])) .clock { display: none; }
   .bbtn { min-width: 36px; padding: 0 6px; }
+}
+@media (max-width: 380px) {
+  /* 360px대 작은 폰: 버튼 간격을 더 좁혀 상단 바에 다 들어가게 */
+  .bar { gap: 2px; padding-left: 4px; padding-right: 4px; }
+  .bar-left, .bar-center { gap: 2px; }
+  .bbtn, .bbtn.wide { min-width: 32px; padding: 0 4px; }
+  .players .pl-count { padding: 0 6px; }
 }

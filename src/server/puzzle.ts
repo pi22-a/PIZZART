@@ -56,7 +56,7 @@ export type PuzzleOut =
   | { t: 'unheld'; gids: number[] }
   | { t: 'laid'; pos: GroupPos[]; by: string }
   | { t: 'needRelease'; by: string }
-  | { t: 'released'; pos: GroupPos[] }
+  | { t: 'released'; pos: GroupPos[]; early?: boolean }
   | { t: 'cur'; pid: string; x: number; y: number }
   | { t: 'win'; elapsed: number; moves: number };
 
@@ -108,6 +108,8 @@ export class PuzzleRoom {
   readonly players = new Map<string, PuzzlePlayer>();
   phase: PuzzlePhase;
   releaseBy: string | null = null;
+  /** 테두리 완성 전에 "전체 조각"으로 꺼내는 중인가 */
+  early = false;
   moves = 0;
   readonly startedAt: number;
   endedAt = 0;
@@ -321,6 +323,19 @@ export class PuzzleRoom {
     if (ok.length) this.emit(null, { t: 'laid', pos: ok, by: pid }, pid);
   }
 
+  /**
+   * "전체 조각" 버튼: 테두리를 다 맞추기 전에 나머지 조각을 모두 꺼낸다(테두리부터 안 하는 사람용).
+   * 누른 사람이 안쪽 조각 자리를 계산해 보내면(release) 테두리 완성 때와 같은 길로 모두에게 꺼내 놓는다.
+   */
+  revealAll(pid: string): void {
+    if (!this.players.has(pid) || this.phase !== 'edge') return;
+    this.lastActive = this.now();
+    this.phase = 'releasing';
+    this.releaseBy = pid;
+    this.early = true;
+    this.emit(null, { t: 'needRelease', by: pid });
+  }
+
   /** 테두리를 다 맞춘 사람이 계산한 안쪽 조각 자리를 받아 모두에게 꺼내 놓는다 */
   release(pid: string, pos: unknown): void {
     if (this.phase !== 'releasing' || pid !== this.releaseBy || !Array.isArray(pos)) return;
@@ -341,7 +356,9 @@ export class PuzzleRoom {
     }
     this.phase = 'all';
     this.releaseBy = null;
-    this.emit(null, { t: 'released', pos: out });
+    const early = this.early;
+    this.early = false;
+    this.emit(null, early ? { t: 'released', pos: out, early } : { t: 'released', pos: out });
   }
 
   cursor(pid: string, x: unknown, y: unknown): void {
@@ -485,6 +502,7 @@ export class PuzzleHub {
         case 'drop': R.drop(c.pid, msg.gid, msg.x, msg.y, msg.tol); break;
         case 'layout': R.layout(c.pid, msg.pos); break;
         case 'release': R.release(c.pid, msg.pos); break;
+        case 'reveal': R.revealAll(c.pid); break;
         case 'cur': R.cursor(c.pid, msg.x, msg.y); break;
         default:
       }

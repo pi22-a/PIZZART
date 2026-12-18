@@ -136,6 +136,35 @@ describe('퍼즐 방', () => {
     expect(r.visible(20)).toBe(true);
   });
 
+  it('"전체 조각": 테두리 전에 누른 사람이 자리를 보내면 모두에게 꺼내지고, 한 번만 된다', () => {
+    const r = started();
+    r.join('p2', '친구');
+    r.revealAll('nobody'); // 방에 없는 사람
+    expect(r.phase).toBe('edge');
+    r.revealAll('p2');
+    expect(r.phase).toBe('releasing');
+    expect(last('needRelease')!.by).toBe('p2');
+    const pos = interiorGids().map((g) => spread(g, 4000));
+    r.release('p1', pos); // 누른 사람만 보낼 수 있다
+    expect(r.phase).toBe('releasing');
+    r.release('p2', pos);
+    expect(r.phase).toBe('all');
+    const rel = last('released')!;
+    expect(rel.early).toBe(true);
+    expect(rel.pos).toHaveLength(150 - 46);
+    expect(r.visible(20)).toBe(true);
+    sent = [];
+    r.revealAll('p1'); // 이미 다 나왔으면 아무 일 없음
+    expect(sent).toHaveLength(0);
+  });
+
+  it('테두리를 다 이어서 꺼낼 때는 early 표시가 없다', () => {
+    const r = started();
+    for (const g of edgeGids()) r.drop('p1', g, 100, 100, 30);
+    r.release('p1', interiorGids().map((g) => spread(g, 4000)));
+    expect(last('released')!.early).toBeUndefined();
+  });
+
   it('꺼낼 사람이 나가면 다른 사람이 넘겨받는다', () => {
     const r = started();
     r.join('p2', '친구');
