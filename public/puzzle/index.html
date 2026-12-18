@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>포토 퍼즐</title>
-  <link rel="stylesheet" href="style.css?v=0.6.3">
+  <link rel="stylesheet" href="style.css?v=0.6.4">
 </head>
 <body>
   <!-- 아이콘 모음 -->
@@ -47,10 +47,15 @@
         <div class="drop-empty">
           <span class="drop-icon"><svg><use href="#i-upload"/></svg></span>
           <strong>사진을 끌어다 놓거나 눌러서 선택</strong>
-          <span>붙여넣기(Ctrl+V)도 돼요 · 사진은 이 기기 밖으로 나가지 않아요</span>
+          <span>붙여넣기(Ctrl+V)도 돼요 · 고른 사진은 이 기기 밖으로 나가지 않아요</span>
         </div>
         <img id="preview" alt="선택한 사진" hidden>
       </label>
+      <form id="url-form" class="url-row" autocomplete="off">
+        <input id="url" type="url" inputmode="url" placeholder="또는 인터넷 사진 주소 붙여넣기 (https://…)" aria-label="사진 주소">
+        <button id="url-load" class="url-btn" type="submit">불러오기</button>
+      </form>
+      <p id="url-status" class="url-status" hidden></p>
       <p id="error" class="error" hidden></p>
       <button id="sample" class="link" type="button">사진이 없으면 샘플 그림으로 해보기</button>
 
@@ -146,7 +151,7 @@
 
   <canvas id="confetti" hidden></canvas>
 
-  <script src="js/jigsaw.js?v=0.6.3"></script>
-  <script src="js/game.js?v=0.6.3"></script>
+  <script src="js/jigsaw.js?v=0.6.4"></script>
+  <script src="js/game.js?v=0.6.4"></script>
 </body>
 </html>

@@ -16,6 +16,7 @@
     screens: { start: $('#screen-start'), game: $('#screen-game') },
     drop: $('#drop'), file: $('#file'), dropEmpty: $('#drop .drop-empty'), preview: $('#preview'),
     error: $('#error'), sample: $('#sample'), start: $('#start'),
+    urlForm: $('#url-form'), url: $('#url'), urlLoad: $('#url-load'), urlStatus: $('#url-status'),
     count: $('#count'), presets: $('#presets'), gridInfo: $('#grid-info'),
     stage: $('#stage'), world: $('#world'), table: $('#table'),
     ref: $('#ref'), refCanvas: $('#ref-canvas'), refFloat: $('#ref-float'), refImg: $('#ref-img'), btnRef: $('#btn-ref'),
@@ -130,7 +131,73 @@
     img.src = url;
   }
 
-  function setSource(img, url) {
+  // ───────── 인터넷 사진 주소 ─────────
+  // 위키백과·위키미디어의 "사진 보기" 주소(…#/media/파일:이름.jpg, …/wiki/File:이름.jpg)는
+  // 웹페이지 주소라 그대로는 그림이 아니다. 그 위키의 Special:FilePath로 바꾸면 실제 파일로 넘어간다.
+  function resolveImageURL(raw) {
+    let u;
+    try { u = new URL(String(raw).trim()); } catch { return null; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+    if (/(^|\.)(wikipedia|wikimedia)\.org$/.test(u.hostname)) {
+      const m = /\/media\/[^:/]+:(.+)$/.exec(dec(u.hash)) || /\/wiki\/(?:File|Image|파일|그림):(.+)$/i.exec(dec(u.pathname));
+      if (m) return { wiki: u.hostname, file: m[1], href: `https://${u.hostname}/wiki/Special:FilePath/${encodeURIComponent(m[1])}?width=2400` };
+    }
+    return { href: u.href };
+  }
+
+  // 위키 사진의 실제 파일 주소(upload.wikimedia.org)를 위키 API로 받는다.
+  // Special:FilePath는 넘겨주는 단계에 CORS 허락이 없어서 친구들에게 보낼 수 없는 그림이 된다.
+  async function wikiImageURL(host, file) {
+    const api = `https://${host}/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=url&iiurlwidth=2400&titles=${encodeURIComponent('File:' + file)}`;
+    const r = await fetch(api);
+    const j = await r.json();
+    const page = Object.values((j.query && j.query.pages) || {})[0];
+    const info = page && page.imageinfo && page.imageinfo[0];
+    return (info && (info.thumburl || info.url)) || null;
+  }
+
+  // 다른 사이트 그림은 그 사이트가 허락(CORS)해야 친구들에게 보낼 수 있다.
+  // 먼저 허락을 구해서 받아 보고, 안 되면 그냥 받는다(혼자 하기는 그래도 된다).
+  let sourceShareable = true;
+  async function loadURL(raw) {
+    const r = resolveImageURL(raw);
+    if (!r) { setError('https:// 로 시작하는 주소를 넣어 주세요.'); return; }
+    const token = ++loadToken;
+    let url = r.href;
+    setError('');
+    ui.urlLoad.disabled = true;
+    ui.urlStatus.textContent = '사진을 가져오는 중…';
+    ui.urlStatus.hidden = false;
+    const done = () => { ui.urlLoad.disabled = false; ui.urlStatus.hidden = true; };
+    if (r.wiki) {
+      try { url = (await wikiImageURL(r.wiki, r.file)) || url; } catch { /* API가 안 되면 FilePath로 */ }
+      if (token !== loadToken) return;
+    }
+    const attempt = (cors) => {
+      const img = new Image();
+      if (cors) img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer'; // 다른 사이트에서 가져가는 것을 막는 곳 중 일부는 이걸로 열린다
+      img.decoding = 'async';
+      img.onload = () => {
+        if (token !== loadToken) return;
+        done();
+        if (!img.naturalWidth || !img.naturalHeight) { setError('크기를 알 수 없는 그림이에요. 다른 주소를 넣어 주세요.'); return; }
+        setSource(img, url, cors);
+      };
+      img.onerror = () => {
+        if (token !== loadToken) return;
+        if (cors) { attempt(false); return; }
+        done();
+        setError('이 주소에서 사진을 가져오지 못했어요. 웹페이지 주소라면, 사진 위에서 마우스 오른쪽 → "이미지 주소 복사"로 얻은 주소를 넣어 주세요.');
+      };
+      img.src = url;
+    };
+    attempt(true);
+  }
+
+  function setSource(img, url, shareable = true) {
+    sourceShareable = shareable;
     if (sourceURL && sourceURL !== url && sourceURL.startsWith('blob:')) URL.revokeObjectURL(sourceURL);
     source = img;
     sourceURL = url;
@@ -948,14 +1015,25 @@
   ui.drop.addEventListener('dragleave', () => ui.drop.classList.remove('over'));
   ui.drop.addEventListener('drop', (e) => {
     e.preventDefault(); ui.drop.classList.remove('over');
-    loadFile(e.dataTransfer.files[0]);
+    const f = e.dataTransfer.files[0];
+    if (f) { loadFile(f); return; }
+    // 다른 웹페이지의 사진을 끌어다 놓으면 파일 대신 주소가 온다
+    const link = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split('\n').find((l) => /^https?:/i.test(l.trim()));
+    if (link) { ui.url.value = link.trim(); loadURL(link); }
   });
   ui.drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ui.file.click(); } });
   document.addEventListener('paste', (e) => {
     if (!ui.screens.start.classList.contains('active')) return;
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
-    if (item) loadFile(item.getAsFile());
+    if (item) { loadFile(item.getAsFile()); return; }
+    // 주소를 복사해 와서 붙여넣으면 바로 불러온다(주소 칸에 붙여넣는 중이면 칸이 알아서 받는다)
+    if (document.activeElement === ui.url || document.activeElement === ui.count) return;
+    const text = (e.clipboardData?.getData('text') || '').trim();
+    if (/^https?:\/\/\S+$/i.test(text)) { e.preventDefault(); ui.url.value = text; loadURL(text); }
   });
+  ui.urlForm.addEventListener('submit', (e) => { e.preventDefault(); if (ui.url.value.trim()) loadURL(ui.url.value); });
+  // 주소 칸에 붙여넣으면 버튼 누를 필요 없이 바로
+  ui.url.addEventListener('paste', () => setTimeout(() => { if (/^https?:\/\/\S+$/i.test(ui.url.value.trim())) loadURL(ui.url.value); }, 0));
   ui.sample.addEventListener('click', makeSample);
   ui.count.addEventListener('input', updateGridInfo);
   ui.count.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ui.start.disabled) startGame(); });
@@ -1027,4 +1105,5 @@
   renderSound();
   window.__puzzleDebug = () => g; // 자동 테스트용
   window.__puzzleHit = (x, y) => groupAt({ x, y });
+  window.__puzzleSource = () => ({ shareable: sourceShareable, url: sourceURL });
 })();
