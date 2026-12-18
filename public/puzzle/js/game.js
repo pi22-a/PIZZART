@@ -396,7 +396,7 @@
     ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(15,18,26,0.55)'; ctx.stroke(path);
   }
 
-  // 테이블 질감 타일(1024px, 이음새 없음): 따뜻한 베이지 가죽 — 얼룩 + 오돌토돌한 결 + 잔주름 + 잔 노이즈
+  // 테이블 질감 타일(1024px, 이음새 없음): 밝은 그레이지(#e5e0d6) 가죽 — 얼룩 + 오돌토돌한 결 + 잔주름 + 잔 노이즈
   function leatherTile() {
     const N = 1024, c = document.createElement('canvas');
     c.width = c.height = N;
@@ -407,7 +407,7 @@
         fn(px + ox, py + oy);
       }
     };
-    x.fillStyle = '#c4a67e';
+    x.fillStyle = '#e5e0d6';
     x.fillRect(0, 0, N, N);
     // 1) 큰 얼룩
     for (let k = 0; k < 500; k++) {
@@ -416,7 +416,7 @@
       const a = 0.012 + Math.random() * 0.022;
       wrap(px, py, r, (X, Y) => {
         const gr = x.createRadialGradient(X, Y, 0, X, Y, r);
-        gr.addColorStop(0, light ? `rgba(255,255,255,${a})` : `rgba(70,45,20,${a})`);
+        gr.addColorStop(0, light ? `rgba(255,255,255,${a})` : `rgba(95,80,60,${a * 0.55})`);
         gr.addColorStop(1, 'rgba(0,0,0,0)');
         x.fillStyle = gr; x.beginPath(); x.arc(X, Y, r, 0, Math.PI * 2); x.fill();
       });
@@ -425,7 +425,7 @@
     for (let k = 0; k < 9000; k++) {
       const px = Math.random() * N, py = Math.random() * N, r = 1.2 + Math.random() * 2.2;
       wrap(px, py, r + 1, (X, Y) => {
-        x.fillStyle = 'rgba(60,38,15,0.07)'; x.beginPath(); x.arc(X + 0.6, Y + 0.7, r, 0, Math.PI * 2); x.fill();
+        x.fillStyle = 'rgba(75,62,45,0.06)'; x.beginPath(); x.arc(X + 0.6, Y + 0.7, r, 0, Math.PI * 2); x.fill();
         x.fillStyle = 'rgba(255,255,255,0.045)'; x.beginPath(); x.arc(X - 0.4, Y - 0.5, r * 0.85, 0, Math.PI * 2); x.fill();
       });
     }
@@ -439,7 +439,7 @@
       wrap(px, py, len, (X, Y) => {
         x.beginPath(); x.moveTo(X, Y);
         pts.forEach(([lx, ly]) => x.lineTo(X + lx, Y + ly));
-        x.lineWidth = 1.2; x.strokeStyle = 'rgba(65,40,18,0.09)'; x.stroke();
+        x.lineWidth = 1.2; x.strokeStyle = 'rgba(85,70,50,0.08)'; x.stroke();
         x.translate(-0.8, -0.8); x.lineWidth = 0.8; x.strokeStyle = 'rgba(255,255,255,0.06)'; x.stroke(); x.translate(0.8, 0.8);
       });
     }
@@ -1163,6 +1163,7 @@
     ui.btnInvite.hidden = true; ui.invite.hidden = true; ui.netStatus.hidden = true;
     ui.btnAgain.hidden = false;
     if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname);
+    try { sessionStorage.removeItem('photo-puzzle-room'); } catch { /* 무시 */ }
   }
 
   const NET_ERRORS = {
@@ -1247,6 +1248,7 @@
     ui.netStatus.hidden = true;
     ui.multiDlg.hidden = true;
     history.replaceState(null, '', `${location.pathname}?room=${m.room}`);
+    try { sessionStorage.setItem('photo-puzzle-room', m.room); } catch { /* 무시 */ }
     renderPlayers();
     ui.btnInvite.hidden = false;
     const apply = () => {
@@ -1600,7 +1602,17 @@
   // 초대 링크로 들어왔으면 이름부터 받는다
   {
     const code = new URLSearchParams(location.search).get('room');
-    if (code && MULTI_OK) openMultiDialog('join', code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8));
+    const clean = code ? code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '';
+    let last = '';
+    try { last = sessionStorage.getItem('photo-puzzle-room') || ''; } catch { /* 무시 */ }
+    if (clean && MULTI_OK) {
+      // 그 방에서 하다가 새로고침한 거면 이름을 다시 묻지 않고 바로 들어간다
+      if (clean === last && savedName()) {
+        showScreen('game');
+        ui.loading.hidden = false;
+        netStart({ host: false, name: savedName(), msg: { t: 'join', room: clean, pid: myPid(), name: savedName() } });
+      } else openMultiDialog('join', clean);
+    }
   }
   window.__puzzleDebug = () => g; // 자동 테스트용
   window.__puzzleNet = () => net;

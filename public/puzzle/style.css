@@ -30,7 +30,7 @@ svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; s
   background:
     radial-gradient(ellipse at 50% 30%, transparent 40%, rgba(45,28,12,.35) 100%),
     var(--leather) 0 0 / 1024px 1024px,
-    #c4a67e;
+    #e5e0d6;
 }
 .start-card {
   width: min(540px, 100%); margin: auto 0; background: var(--paper);
@@ -171,7 +171,7 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 #stage {
   flex: 1; position: relative; overflow: hidden; touch-action: none;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-  background: radial-gradient(ellipse at 50% 40%, #4a3a2c, var(--cocoa-deep) 75%);
+  background: radial-gradient(ellipse at 50% 40%, #d6d0c4, #b9b1a2 80%);
 }
 #stage.panning { cursor: grabbing; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -180,7 +180,7 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
   background:
     radial-gradient(ellipse at 50% 45%, transparent 60%, rgba(60,38,15,.16) 100%),
     var(--leather) 0 0 / 1024px 1024px,
-    #c4a67e;
+    #e5e0d6;
   box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 16px 44px rgba(0,0,0,.45);
 }
 
@@ -286,6 +286,12 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 
 /* ───────── 좁은 화면 ───────── */
+@media (max-width: 1180px) {
+  /* 가운데 버튼은 아이콘만(마우스를 올리면 이름이 뜬다) */
+  .bbtn.wide .lbl { display: none; }
+  .bbtn.wide { padding: 0 11px; }
+  .meter { min-width: 120px; }
+}
 @media (max-width: 900px) {
   .bar-brand { display: none; }
   #pieces { display: none; }
