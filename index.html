@@ -35,11 +35,11 @@
 <meta name="theme-color" content="#181818" />
 <!-- 링크 미리보기(디스코드·카카오톡 등)는 이 값들을 읽는다. 이제 PIZZART 하나가 아니라 게임 모음이므로 사이트 전체를 소개한다.
      설치한 앱(manifest.webmanifest)은 여전히 PIZZART로 바로 열리므로 그쪽 이름·설명은 그대로 둔다. -->
-<meta name="description" content="피자로 노는 웹게임 모음. 친구들과 그림 추리 파티 게임 PIZZART, 혼자서 3D 타워디펜스 피자를 지켜라! — 설치 없이 브라우저에서 바로 즐겨요." />
+<meta name="description" content="피자로 노는 웹게임 모음. 친구들과 그림 추리 파티 게임 PIZZART, 혼자서 3D 타워디펜스 피자를 지켜라!, 내 사진으로 만드는 직소 퍼즐 포토 퍼즐 — 설치 없이 브라우저에서 바로 즐겨요." />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="피자게임" />
 <meta property="og:title" content="피자게임 — 피자로 노는 웹게임 모음" />
-<meta property="og:description" content="피자로 노는 웹게임 모음. 친구들과 그림 추리 파티 게임 PIZZART, 혼자서 3D 타워디펜스 피자를 지켜라! — 설치 없이 브라우저에서 바로 즐겨요." />
+<meta property="og:description" content="피자로 노는 웹게임 모음. 친구들과 그림 추리 파티 게임 PIZZART, 혼자서 3D 타워디펜스 피자를 지켜라!, 내 사진으로 만드는 직소 퍼즐 포토 퍼즐 — 설치 없이 브라우저에서 바로 즐겨요." />
 <meta property="og:url" content="https://pizzagame.app/" />
 <meta property="og:image" content="https://pizzagame.app/icons/icon-512.png" />
 <meta property="og:locale" content="ko_KR" />
@@ -125,6 +125,14 @@
   .game-card.duel .card { position:absolute; width:34px; height:48px; border-radius:5px; border:3px solid #2a1b14; animation:duel-fan 2.4s ease-in-out infinite; }
   @keyframes duel-fan { 0%,100% { transform:translateY(0) rotate(var(--r)); } 50% { transform:translateY(-5px) rotate(var(--r)); } }
   .game-card.duel .go { background:#d9483b; color:#fff; }
+  .game-card.puzzle:hover { border-color:#6fb2ff; }
+  .game-card.puzzle .art { position:relative; background:radial-gradient(ellipse at 50% 40%, #8fb3d4, #5f87ad 70%, #4a7299); }
+  .game-card.puzzle .logo { position:relative; z-index:1; font-size:38px; white-space:nowrap; font-weight:900; color:#fff; letter-spacing:.01em;
+               -webkit-text-stroke:7px #1d3550; paint-order:stroke fill; }
+  .game-card.puzzle .pc { position:absolute; width:54px; height:54px; filter:drop-shadow(0 4px 4px rgba(0,0,0,.35)); animation:puzzle-float 3s ease-in-out infinite; }
+  .game-card.puzzle .pc path { stroke:#1d3550; stroke-width:1.2; stroke-linejoin:round; }
+  @keyframes puzzle-float { 0%,100% { transform:translateY(0) rotate(var(--r)); } 50% { transform:translateY(-6px) rotate(var(--r)); } }
+  .game-card.puzzle .go { background:#ff7a3d; color:#fff; }
   .game-card .warn { font-size:13px; color:#ffb36b; display:none; }
   @media (pointer:coarse) { .game-card.bbong .warn, .game-card.defense .warn { display:block; } }
   #hub .hub-foot { font-size:13px; opacity:.55; text-align:center; }
@@ -373,7 +381,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- 공유 그림을 그리는 자리. 화면에는 안 나온다. -->
 <canvas id="shareCanvas" style="display:none"></canvas>
-<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/, 피자를 지켜라는 /defense/, 피자 대시는 /dash/, 토핑 대소동은 /topping/, 셰프의 결투는 /duel/ 로 간다. -->
+<!-- 첫 화면: 게임 고르기. 고르면 PIZZART는 그 자리에서 켜지고, 뿡파이터즈는 /bbong/, 피자를 지켜라는 /defense/, 피자 대시는 /dash/, 토핑 대소동은 /topping/, 셰프의 결투는 /duel/, 포토 퍼즐은 /puzzle/ 로 간다. -->
 <main id="hub">
   <h1 class="hub-title">피자게임</h1>
   <p class="hub-sub">친구들이랑 할 게임을 골라 주세요</p>
@@ -410,6 +418,19 @@
       <p>냄새 맡고 몰려오는 동물들에게서 피자를 지키는 3D 타워디펜스. 토핑을 올려 막고 비법 카드로 버텨요</p>
       <div class="tags"><span class="tag">혼자</span><span class="tag">전략 · 디펜스</span><span class="tag">PC 마우스</span></div>
       <span class="warn">PC 브라우저에서 해주세요 (휴대폰은 조작이 안 돼요)</span>
+      <span class="go">시작하기</span>
+    </button>
+    <button class="game-card puzzle" id="pickPuzzle" type="button">
+      <div class="art">
+        <svg class="pc" viewBox="3 1 18 22" style="left:9%;top:14%;--r:-14deg;animation-delay:0s" aria-hidden="true"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z" fill="#ffae3d"/></svg>
+        <svg class="pc" viewBox="3 1 18 22" style="left:20%;top:56%;--r:8deg;animation-delay:.5s" aria-hidden="true"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z" fill="#ff6b6b"/></svg>
+        <svg class="pc" viewBox="3 1 18 22" style="left:74%;top:12%;--r:12deg;animation-delay:1s" aria-hidden="true"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z" fill="#7ee0a8"/></svg>
+        <svg class="pc" viewBox="3 1 18 22" style="left:80%;top:54%;--r:-8deg;animation-delay:1.5s" aria-hidden="true"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z" fill="#ffd93d"/></svg>
+        <span class="logo">포토 퍼즐</span>
+      </div>
+      <h2>포토 퍼즐</h2>
+      <p>내 사진 한 장을 150~1000조각 직소 퍼즐로! 테두리부터 맞추고, 맞는 짝끼리 "딸깍" 붙여서 완성해요</p>
+      <div class="tags"><span class="tag">혼자</span><span class="tag">퍼즐 · 힐링</span><span class="tag">PC · 모바일</span></div>
       <span class="go">시작하기</span>
     </button>
     <!-- 피자 대시는 잠시 숨겨 둠 (2026-12-11, 피자님 요청). 게임 파일 /dash/ 는 그대로 있다. 다시 보이려면 hidden 과 style 을 지운다. -->
