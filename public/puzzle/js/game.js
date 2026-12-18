@@ -313,7 +313,7 @@
     ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(15,18,26,0.55)'; ctx.stroke(path);
   }
 
-  // 테이블 질감 타일(1024px, 이음새 없음): 밝은 푸른빛 가죽 — 얼룩 + 오돌토돌한 결 + 잔주름 + 잔 노이즈
+  // 테이블 질감 타일(1024px, 이음새 없음): 따뜻한 베이지 가죽 — 얼룩 + 오돌토돌한 결 + 잔주름 + 잔 노이즈
   function leatherTile() {
     const N = 1024, c = document.createElement('canvas');
     c.width = c.height = N;
@@ -324,7 +324,7 @@
         fn(px + ox, py + oy);
       }
     };
-    x.fillStyle = '#6f94b7';
+    x.fillStyle = '#c4a67e';
     x.fillRect(0, 0, N, N);
     // 1) 큰 얼룩
     for (let k = 0; k < 500; k++) {
@@ -333,7 +333,7 @@
       const a = 0.012 + Math.random() * 0.022;
       wrap(px, py, r, (X, Y) => {
         const gr = x.createRadialGradient(X, Y, 0, X, Y, r);
-        gr.addColorStop(0, light ? `rgba(255,255,255,${a})` : `rgba(20,40,70,${a})`);
+        gr.addColorStop(0, light ? `rgba(255,255,255,${a})` : `rgba(70,45,20,${a})`);
         gr.addColorStop(1, 'rgba(0,0,0,0)');
         x.fillStyle = gr; x.beginPath(); x.arc(X, Y, r, 0, Math.PI * 2); x.fill();
       });
@@ -342,7 +342,7 @@
     for (let k = 0; k < 9000; k++) {
       const px = Math.random() * N, py = Math.random() * N, r = 1.2 + Math.random() * 2.2;
       wrap(px, py, r + 1, (X, Y) => {
-        x.fillStyle = 'rgba(10,25,45,0.065)'; x.beginPath(); x.arc(X + 0.6, Y + 0.7, r, 0, Math.PI * 2); x.fill();
+        x.fillStyle = 'rgba(60,38,15,0.07)'; x.beginPath(); x.arc(X + 0.6, Y + 0.7, r, 0, Math.PI * 2); x.fill();
         x.fillStyle = 'rgba(255,255,255,0.045)'; x.beginPath(); x.arc(X - 0.4, Y - 0.5, r * 0.85, 0, Math.PI * 2); x.fill();
       });
     }
@@ -356,7 +356,7 @@
       wrap(px, py, len, (X, Y) => {
         x.beginPath(); x.moveTo(X, Y);
         pts.forEach(([lx, ly]) => x.lineTo(X + lx, Y + ly));
-        x.lineWidth = 1.2; x.strokeStyle = 'rgba(15,30,55,0.08)'; x.stroke();
+        x.lineWidth = 1.2; x.strokeStyle = 'rgba(65,40,18,0.09)'; x.stroke();
         x.translate(-0.8, -0.8); x.lineWidth = 0.8; x.strokeStyle = 'rgba(255,255,255,0.06)'; x.stroke(); x.translate(0.8, 0.8);
       });
     }
