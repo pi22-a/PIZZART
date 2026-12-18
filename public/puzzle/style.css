@@ -71,6 +71,20 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 }
 .drop-icon svg { width: 28px; height: 28px; }
 #preview { max-width: 100%; max-height: 300px; display: block; }
+.url-row { display: flex; gap: 8px; }
+#url {
+  flex: 1; min-width: 0; padding: 11px 14px; font: inherit; font-size: 14px; color: var(--ink);
+  background: var(--paper); border: 2px solid var(--line); border-radius: 12px;
+}
+#url:focus { outline: none; border-color: var(--cocoa); }
+#url::placeholder { color: #a8977f; }
+.url-btn {
+  flex: none; padding: 0 16px; border-radius: 12px; border: 0; font-weight: 800; font-size: 14px;
+  background: var(--cocoa); color: #fff;
+}
+.url-btn:hover { background: var(--cocoa-dark); }
+.url-btn:disabled { opacity: .5; cursor: wait; }
+.url-status { margin: -4px 0 0; font-size: 13px; color: var(--ink-2); }
 
 .error { margin: 0; color: #d8443a; font-size: 14px; font-weight: 600; }
 .link { background: none; border: 0; padding: 4px; color: var(--cocoa); text-decoration: underline; text-underline-offset: 3px; align-self: center; font-size: 14px; font-weight: 600; }
