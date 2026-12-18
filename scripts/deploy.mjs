@@ -81,6 +81,24 @@ if (rooms === null) {
   }
 }
 
+// ── 2-1. 포토 퍼즐 방에 사람이 있나 (/puzzle-ws, PIZZART 방과 따로 산다) ──
+const puzzle = await new Promise((res) => {
+  const ws = new WebSocket(`wss://${SITE}/puzzle-ws`);
+  const t = setTimeout(() => { ws.close(); res(null); }, 8000);
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'stats' })));
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.t === 'stats') { clearTimeout(t); ws.close(); res(m); }
+  });
+  ws.on('error', () => { clearTimeout(t); res(null); });
+});
+if (puzzle && puzzle.players > 0) {
+  console.log(c.red(`\n  포토 퍼즐 방 ${puzzle.rooms}개에 ${puzzle.players}명이 맞추는 중입니다. 올리면 그 퍼즐이 사라집니다.`));
+  if (!force) die('사람이 없을 때 다시 하거나, 정말 지금 해야 하면 --force 를 붙이세요.');
+} else if (puzzle) {
+  console.log(c.green('  포토 퍼즐 방에도 아무도 없습니다'));
+}
+
 // ── 3. 올린다 ──
 console.log(c.dim('\n  서버에서 받아 빌드하는 중…'));
 // --force로 받는다. 태그를 옮긴 적이 있으면(옮기지 말아야 하지만) 평범한 fetch는

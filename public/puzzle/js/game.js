@@ -23,14 +23,19 @@
     progress: $('#progress'), progressBar: $('#progress-bar'), pieces: $('#pieces'), timer: $('#timer'), loading: $('#loading'),
     btnBack: $('#btn-back'), btnShuffle: $('#btn-shuffle'),
     btnFull: $('#btn-full'), btnHelp: $('#btn-help'), help: $('#help'), btnHelpClose: $('#btn-help-close'),
-    btnFit: $('#btn-fit'), btnZoomIn: $('#btn-zoom-in'), btnZoomOut: $('#btn-zoom-out'),
     win: $('#win'), winStats: $('#win-stats'), btnAgain: $('#btn-again'), btnNew: $('#btn-new'), btnView: $('#btn-view'),
     confetti: $('#confetti'), btnSound: $('#btn-sound'), toast: $('#toast'), hint: $('#hint'),
+    startMulti: $('#start-multi'), multiDlg: $('#multi-dlg'), multiForm: $('#multi-form'), multiTitle: $('#multi-title'),
+    multiDesc: $('#multi-desc'), multiName: $('#multi-name'), multiError: $('#multi-error'), multiGo: $('#multi-go'),
+    multiCancel: $('#multi-cancel'), players: $('#players'), btnInvite: $('#btn-invite'), cursors: $('#cursors'),
+    netStatus: $('#net-status'), invite: $('#invite'), inviteLink: $('#invite-link'), inviteCopy: $('#invite-copy'),
+    inviteCode: $('#invite-code'), inviteClose: $('#invite-close'),
   };
 
   let source = null;     // HTMLImageElement 또는 canvas
   let sourceURL = null;
   let g = null;          // 현재 게임 상태
+  let net = null;        // 여럿이 하기 연결 (혼자 하기면 null)
   const refState = { pinned: false, peek: false }; // 원본 그림: 고정 / 마우스 올림
   const hitCtx = document.createElement('canvas').getContext('2d');
 
@@ -80,6 +85,7 @@
       ui.gridInfo.textContent = `${MIN_PIECES}~${MAX_PIECES} 사이 숫자를 넣어 주세요`;
       ui.gridInfo.classList.add('warn');
       ui.start.disabled = true;
+      ui.startMulti.disabled = true;
       return;
     }
     ui.gridInfo.classList.remove('warn');
@@ -88,6 +94,7 @@
       ? `이 사진은 ${grid.cols} × ${grid.rows} = ${grid.total}조각으로 만들어요`
       : '사진 비율에 맞춰 가장 가까운 개수로 만들어요';
     ui.start.disabled = !source;
+    ui.startMulti.disabled = !source;
   }
 
   // ───────── 시작 화면 ─────────
@@ -254,12 +261,16 @@
     setTimeout(() => buildGame(n, (Math.random() * 2 ** 32) >>> 0), 30);
   }
 
-  function buildGame(n, seed) {
+  // preset: 여럿이 하기에서 방장이 정한 판(행·열·조각 크기·테이블 크기)을 그대로 쓴다
+  function buildGame(n, seed, preset) {
     const rand = mulberry32(seed);
     const aspect = sourceAspect();
-    const { rows, cols, total, pieceAspect } = chooseGrid(n, aspect);
-    const ph = PIECE / Math.sqrt(pieceAspect);
-    const pw = PIECE * Math.sqrt(pieceAspect);
+    const grid0 = preset ? { rows: preset.rows, cols: preset.cols } : chooseGrid(n, aspect);
+    const { rows, cols } = grid0;
+    const total = rows * cols;
+    const pieceAspect = (aspect * rows) / cols;
+    const ph = preset ? preset.ph : PIECE / Math.sqrt(pieceAspect);
+    const pw = preset ? preset.pw : PIECE * Math.sqrt(pieceAspect);
     const W = cols * pw, H = rows * ph;
     const S = Math.min(pw, ph);
     const pad = Math.ceil(S * Jigsaw.MAX_REACH) + 6; // 탭 + 그림자가 잘리지 않을 여백
@@ -272,6 +283,7 @@
     let TW = Math.sqrt(W * H * TABLE_RATIO * sa);
     let TH = TW / sa;
     TW = Math.max(TW, W * TABLE_MIN); TH = Math.max(TH, H * TABLE_MIN);
+    if (preset) { TW = preset.TW; TH = preset.TH; }
 
     const src = document.createElement('canvas');
     src.width = Math.round(W * R); src.height = Math.round(H * R);
@@ -306,7 +318,8 @@
         const p = { r, c, el, path, group: null, edge };
         grid[r * cols + c] = p;
         // 처음엔 조각 하나 = 그룹 하나. 그룹 좌표 = 완성 그림의 왼쪽 위가 놓일 자리
-        const G = { x: 0, y: 0, el: document.createElement('div'), pieces: [p], minR: r, maxR: r, minC: c, maxC: c };
+        // 덩어리 번호 = 처음 조각의 번호. 합쳐지면 조각이 많은 쪽 번호가 남는다(서버도 같은 규칙)
+        const G = { id: r * cols + c, x: 0, y: 0, el: document.createElement('div'), pieces: [p], minR: r, maxR: r, minC: c, maxC: c };
         G.el.className = 'group';
         G.el.appendChild(el);
         p.group = G;
@@ -329,9 +342,10 @@
     g = {
       seed, rows, cols, total, pw, ph, W, H, S, pad, R, TW, TH, src, grid, groups: visible, reserve, rand,
       phase: edgeFirst ? 'edge' : 'all', edgeCount,
-      cam: { s: 1, x: 0, y: 0 }, minS: 0.1, maxS: 3,
+      cam: { s: 1, x: 0, y: 0 }, fitS: 0, maxS: 1.6, lastSt: null,
       moves: 0, start: performance.now(), elapsed: 0, timerId: 0, done: false,
       drag: null, pointers: new Map(), mode: null, pan: null, pinch: null, animTimer: 0,
+      byId: new Map(groups.map((G) => [G.id, G])), n,
     };
     // 가운데는 비워 두고(테두리를 맞출 자리) 그 바깥에 테두리 조각을 뿌린다
     scatter(visible, false, [centerRect()]);
@@ -339,7 +353,7 @@
     refState.pinned = false; refState.peek = false; renderRef();
     ui.world.classList.remove('done');
     ui.loading.hidden = true;
-    ui.hint.textContent = (edgeFirst ? '테두리부터! ' : '') + '맞는 짝끼리 갖다 대면 딸깍 · 빈 곳 끌기 = 이동 · 휠 = 확대';
+    ui.hint.textContent = (edgeFirst ? '테두리부터! ' : '') + '맞는 짝끼리 갖다 대면 딸깍 · 휠/두 손가락 = 확대';
     if (edgeFirst) showToast(`1단계: 테두리 조각 ${edgeCount}개부터 맞춰 보세요`);
     let seen = false;
     try { seen = localStorage.getItem('photo-puzzle-help-seen') === '1'; } catch { /* 무시 */ }
@@ -349,6 +363,7 @@
   }
 
   function endGame() {
+    netLeave();
     if (g) { clearInterval(g.timerId); clearTimeout(g.animTimer); }
     ui.world.querySelectorAll('.group').forEach((el) => el.remove());
     ui.win.hidden = true;
@@ -541,20 +556,28 @@
 
   // 2단계: 테두리가 한 덩어리로 완성되면 안쪽 조각을 빈 곳에 꺼내 놓는다
   function releaseInterior(frame) {
+    layoutInterior(frame);
+    showInterior(frame);
+  }
+  // 안쪽 조각 자리 계산(테두리 덩어리와 맞추는 중인 덩어리는 피해서)
+  function layoutInterior(frame) {
+    scatter(g.reserve, false, [groupRect(frame, g.pad * 3), ...g.groups.filter((G) => G !== frame).map((G) => groupRect(G))]);
+  }
+  // 계산해 둔 자리에 안쪽 조각을 꺼내 놓는다
+  function showInterior(frame) {
     const list = g.reserve;
     g.reserve = [];
     g.phase = 'all';
-    list.forEach((G) => { G.hidden = false; G.el.classList.add('appear'); });
-    scatter(list, false, [groupRect(frame, g.pad * 3), ...g.groups.filter((G) => G !== frame).map((G) => groupRect(G))]);
+    list.forEach((G) => { G.hidden = false; G.el.classList.add('appear'); placeGroup(G); });
     const frag = document.createDocumentFragment();
     list.forEach((G) => frag.appendChild(G.el));
     ui.world.insertBefore(frag, frame.el); // 테두리 덩어리보다 아래에
     g.groups.splice(g.groups.indexOf(frame), 0, ...list);
     setTimeout(() => list.forEach((G) => G.el.classList.remove('appear')), 700);
     playChime();
-    ui.hint.textContent = '안쪽 조각을 맞춰 완성하세요 · 빈 곳 드래그 = 이동 · 휠/두 손가락 = 확대';
+    ui.hint.textContent = '안쪽 조각을 맞춰 완성하세요 · 휠/두 손가락 = 확대';
     showToast(`테두리 완성! 나머지 조각 ${list.length}개가 나왔어요`);
-    fitAll();
+    if (!g.drag) fitAll();
   }
 
   let toastTimer = 0;
@@ -570,45 +593,75 @@
   function applyCam() {
     const { cam } = g;
     ui.world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
+    // 다른 사람 커서 층도 같이 움직이고, 커서 자체는 확대와 상관없이 같은 크기
+    ui.cursors.style.transform = ui.world.style.transform;
+    ui.cursors.style.setProperty('--inv', String(1 / cam.s));
   }
 
-  function clampCam() {
-    const st = ui.stage.getBoundingClientRect();
-    const { cam, TW, TH } = g;
-    cam.s = Math.min(g.maxS, Math.max(g.minS, cam.s));
-    // 테이블이 화면 가운데를 벗어나 완전히 사라지지 않게
-    cam.x = Math.min(st.width / 2, Math.max(st.width / 2 - TW * cam.s, cam.x));
-    cam.y = Math.min(st.height / 2, Math.max(st.height / 2 - TH * cam.s, cam.y));
-  }
+  // 퍼즐판(테이블)은 늘 화면 가운데에 꽉 차게 놓는다(피자님 결정). 버튼은 없고
+  // 휠·두 손가락으로 확대만 된다. 끝까지 축소하면 다시 정확히 가운데. 판 밖으로는 못 나간다.
+  // 다 맞춘 뒤에는 완성된 그림을 가운데에 크게.
+  const camMargin = (st) => (st.width < 560 ? 10 : 48); // 위아래·좌우 같은 여백 → 정확히 가운데
 
-  // 화면 가장자리의 확대 버튼(왼쪽 아래)·안내 문구(아래)에 조각이 가리지 않도록 여백을 둔다
-  const FIT_INSET = { l: 66, r: 14, t: 14, b: 50 };
-  function fitRect(x, y, w, h, margin = 1) {
-    const st = ui.stage.getBoundingClientRect();
-    const narrow = st.width < 560;
-    const ins = narrow ? { l: 8, r: 8, t: 8, b: 60 } : FIT_INSET;
-    const aw = Math.max(50, st.width - ins.l - ins.r), ah = Math.max(50, st.height - ins.t - ins.b);
-    const s = Math.min(aw / w, ah / h) * margin;
-    g.cam.s = s;
-    g.cam.x = ins.l + (aw - w * s) / 2 - x * s;
-    g.cam.y = ins.t + (ah - h * s) / 2 - y * s;
-    clampCam();
-    applyCam();
+  function fitScale(st) {
+    const m = camMargin(st);
+    return Math.min(Math.max(50, st.width - m * 2) / g.TW, Math.max(50, st.height - m * 2) / g.TH);
   }
 
   function fitAll() {
     const st = ui.stage.getBoundingClientRect();
-    g.minS = Math.min(st.width / g.TW, st.height / g.TH) * 0.6;
-    fitRect(0, 0, g.TW, g.TH);
+    g.lastSt = st;
+    g.fitS = fitScale(st);
+    g.maxS = Math.max(g.fitS, 1.6); // 조각 한 칸이 화면에서 약 130px까지
+    const G = g.done && g.groups[0];
+    const [x, y, w, h, k] = G ? [G.x, G.y, g.W, g.H, 0.85] : [0, 0, g.TW, g.TH, 1];
+    const m = camMargin(st);
+    const s = G ? Math.min((st.width - m * 2) / w, (st.height - m * 2) / h) * k : g.fitS;
+    g.cam.s = s;
+    g.cam.x = (st.width - w * s) / 2 - x * s;
+    g.cam.y = (st.height - h * s) / 2 - y * s;
+    applyCam();
+  }
+
+  // 판이 화면보다 작은 쪽은 가운데, 큰 쪽은 판 가장자리 밖이 안 보이게 붙잡는다
+  function clampCam(st = ui.stage.getBoundingClientRect()) {
+    const { cam } = g;
+    const m = camMargin(st);
+    const axis = (pos, view, size) => {
+      const len = size * cam.s;
+      if (len <= view - m * 2 + 0.5) return (view - len) / 2;
+      return Math.min(m, Math.max(view - m - len, pos));
+    };
+    cam.x = axis(cam.x, st.width, g.TW);
+    cam.y = axis(cam.y, st.height, g.TH);
   }
 
   function zoomAt(sx, sy, factor) {
+    if (!g || g.done) return;
     const { cam } = g;
     const wx = (sx - cam.x) / cam.s, wy = (sy - cam.y) / cam.s;
-    cam.s = Math.min(g.maxS, Math.max(g.minS, cam.s * factor));
+    cam.s = Math.min(g.maxS, Math.max(g.fitS, cam.s * factor));
+    if (cam.s <= g.fitS * 1.001) { fitAll(); return; } // 끝까지 축소 = 가운데
     cam.x = sx - wx * cam.s;
     cam.y = sy - wy * cam.s;
     clampCam();
+    applyCam();
+  }
+
+  // 창 크기가 바뀌면: 축소 상태면 다시 가운데, 확대 중이면 보던 곳을 가운데에 두고 같은 배율 유지
+  function onStageResize() {
+    if (!g) return;
+    const st = ui.stage.getBoundingClientRect();
+    const ratio = g.fitS ? g.cam.s / g.fitS : 1;
+    if (g.done || ratio <= 1.001 || !g.lastSt) { fitAll(); return; }
+    const cx = (g.lastSt.width / 2 - g.cam.x) / g.cam.s, cy = (g.lastSt.height / 2 - g.cam.y) / g.cam.s;
+    g.fitS = fitScale(st);
+    g.maxS = Math.max(g.fitS, 1.6);
+    g.cam.s = Math.min(g.maxS, g.fitS * ratio);
+    g.cam.x = st.width / 2 - cx * g.cam.s;
+    g.cam.y = st.height / 2 - cy * g.cam.s;
+    g.lastSt = st;
+    clampCam(st);
     applyCam();
   }
 
@@ -631,6 +684,7 @@
     const { pw, ph, pad } = g;
     for (let i = g.groups.length - 1; i >= 0; i--) {
       const G = g.groups[i];
+      if (net && heldByOther(G.id)) continue; // 남이 들고 있는 덩어리는 못 집는다
       const lx = pt.x - G.x, ly = pt.y - G.y;
       if (lx < G.minC * pw - pad || lx > (G.maxC + 1) * pw + pad || ly < G.minR * ph - pad || ly > (G.maxR + 1) * ph + pad) continue;
       const c0 = Math.floor(lx / pw), r0 = Math.floor(ly / ph);
@@ -685,9 +739,14 @@
 
   // moving 그룹을 base 위치에 딱 맞춰 붙인다. 조각이 더 많은 쪽 DOM을 남긴다.
   function mergeInto(base, moving) {
-    const x = base.x, y = base.y;
     const [keep, gone] = base.pieces.length >= moving.pieces.length ? [base, moving] : [moving, base];
+    return joinGroups(keep, gone, base.x, base.y);
+  }
+
+  // gone의 조각을 keep으로 옮기고, keep을 (x, y)에 둔다. 여럿이 하기에서는 서버가 정한 대로 부른다.
+  function joinGroups(keep, gone, x, y) {
     keep.x = x; keep.y = y;
+    if (g.drag && g.drag.G === gone) { gone.el.classList.remove('lifted'); g.drag = null; g.mode = null; }
     for (const p of gone.pieces) {
       p.group = keep;
       keep.pieces.push(p);
@@ -695,7 +754,9 @@
     }
     keep.minR = Math.min(keep.minR, gone.minR); keep.maxR = Math.max(keep.maxR, gone.maxR);
     keep.minC = Math.min(keep.minC, gone.minC); keep.maxC = Math.max(keep.maxC, gone.maxC);
-    g.groups.splice(g.groups.indexOf(gone), 1);
+    const gi = g.groups.indexOf(gone);
+    if (gi >= 0) g.groups.splice(gi, 1);
+    g.byId.delete(gone.id);
     gone.el.remove();
     placeGroup(keep);
     bringToTop(keep);
@@ -729,14 +790,18 @@
       bringToTop(G);
       G.el.classList.add('lifted');
       const w = toWorld(sp);
-      g.drag = { G, id: e.pointerId, dx: w.x - G.x, dy: w.y - G.y };
+      g.drag = { G, id: e.pointerId, dx: w.x - G.x, dy: w.y - G.y, sx: G.x, sy: G.y };
+      if (net) net.send({ t: 'grab', gid: G.id });
       g.mode = 'drag';
     } else {
+      // 빈 곳 끌기: 확대했을 때만 화면 이동(축소 상태는 늘 가운데 고정).
+      // 다 맞춘 뒤 탭하면 완성 창을 다시 띄우려고 위치는 늘 기억
       g.mode = 'pan';
       g.pan = { id: e.pointerId, sx: sp.x, sy: sp.y, cx: g.cam.x, cy: g.cam.y };
-      ui.stage.classList.add('panning');
     }
   }
+
+  const zoomedIn = () => g.fitS && g.cam.s > g.fitS * 1.001 && !g.done;
 
   function onMove(e) {
     if (!g || !g.pointers.has(e.pointerId)) return;
@@ -749,11 +814,14 @@
       G.y = w.y - g.drag.dy;
       clampGroup(G, true);
       placeGroup(G);
+      if (net) netMove(G);
     } else if (g.mode === 'pan' && g.pan && e.pointerId === g.pan.id) {
+      if (!zoomedIn()) return;
       g.cam.x = g.pan.cx + (sp.x - g.pan.sx);
       g.cam.y = g.pan.cy + (sp.y - g.pan.sy);
       clampCam();
       applyCam();
+      ui.stage.classList.add('panning');
     } else if (g.mode === 'pinch' && g.pointers.size >= 2) {
       const [a, b] = [...g.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
@@ -788,6 +856,7 @@
     const { G } = g.drag;
     g.drag = null;
     G.el.classList.remove('lifted');
+    if (net) { netDrop(G); updateHud(); return; }
     g.moves++;
     if (!allowMerge) { clampGroup(G); placeGroup(G); }
     if (allowMerge) {
@@ -932,15 +1001,21 @@
     G.el.appendChild(clean);
     ui.world.classList.add('done');
     refState.pinned = false; refState.peek = false; renderRef();
-    fitRect(G.x, G.y, g.W, g.H, 0.85);
-    const key = `photo-puzzle-best-${g.total}`;
-    let prev = 0;
-    try { prev = Number(localStorage.getItem(key)) || 0; } catch { /* 저장소 막힘 */ }
-    const best = !prev || g.elapsed < prev;
-    if (best) { try { localStorage.setItem(key, String(Math.round(g.elapsed))); } catch { /* 무시 */ } }
-    ui.winStats.innerHTML =
-      `${g.total}조각 · ${fmt(g.elapsed)} · ${g.moves}번 이동` +
-      (best ? '<br><b>새 최고 기록!</b>' : `<br>최고 기록 ${fmt(prev)}`);
+    fitAll();
+    ui.btnAgain.hidden = !!net;
+    if (net) {
+      const names = net.players.map((p) => esc(p.name)).join(', ');
+      ui.winStats.innerHTML = `${g.total}조각 · ${fmt(g.elapsed)} · 다 같이 ${g.moves}번 이동<br><b>${net.players.length}명이 함께 완성!</b><br>${names}`;
+    } else {
+      const key = `photo-puzzle-best-${g.total}`;
+      let prev = 0;
+      try { prev = Number(localStorage.getItem(key)) || 0; } catch { /* 저장소 막힘 */ }
+      const best = !prev || g.elapsed < prev;
+      if (best) { try { localStorage.setItem(key, String(Math.round(g.elapsed))); } catch { /* 무시 */ } }
+      ui.winStats.innerHTML =
+        `${g.total}조각 · ${fmt(g.elapsed)} · ${g.moves}번 이동` +
+        (best ? '<br><b>새 최고 기록!</b>' : `<br>최고 기록 ${fmt(prev)}`);
+    }
     startConfetti();
     setTimeout(() => { if (g && g.done) ui.win.hidden = false; }, 1100);
   }
@@ -1009,6 +1084,442 @@
     ui.confetti.hidden = true;
   }
 
+  // ───────── 여럿이 하기 ─────────
+  // 화면 계산(조각 모양·배치)은 각자 브라우저가 하고, 서버(pizzagame.app /puzzle-ws)는
+  // "어느 조각이 어느 덩어리인지, 덩어리가 어디 있는지, 누가 무엇을 들고 있는지"만 쥔다.
+  // 붙이기 판정도 서버가 한다 — 두 사람이 동시에 놓아도 모두의 화면이 같아지게.
+  const MULTI_OK = /^https?:$/.test(location.protocol);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  function myPid() {
+    let id = '';
+    try { id = localStorage.getItem('photo-puzzle-pid') || ''; } catch { /* 무시 */ }
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+      const a = new Uint8Array(12); crypto.getRandomValues(a);
+      id = Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+      try { localStorage.setItem('photo-puzzle-pid', id); } catch { /* 무시 */ }
+    }
+    return id;
+  }
+  function savedName() { try { return localStorage.getItem('photo-puzzle-name') || ''; } catch { return ''; } }
+
+  function heldByOther(gid) {
+    const by = net && net.held.get(gid);
+    return !!by && by !== net.me?.pid;
+  }
+
+  // 끄는 중에는 초당 20번까지만 보낸다(마지막 자리는 놓을 때 drop으로 간다)
+  function netMove(G) {
+    const t = performance.now();
+    if (t - net.lastMove < 50) return;
+    net.lastMove = t;
+    net.send({ t: 'move', gid: G.id, x: Math.round(G.x * 10) / 10, y: Math.round(G.y * 10) / 10 });
+  }
+
+  // 붙을 이웃이 있는지 미리 본다(안 붙을 거면 놓기 전에 테이블 안으로 밀어 넣는다)
+  function wouldMerge(G) {
+    const tol = snapTolerance();
+    for (const p of G.pieces) {
+      for (const [dr, dc] of DIRS) {
+        const nb = pieceAt(p.r + dr, p.c + dc);
+        if (!nb || nb.group === G || nb.group.hidden || heldByOther(nb.group.id)) continue;
+        if (Math.hypot(G.x - nb.group.x, G.y - nb.group.y) < tol) return true;
+      }
+    }
+    return false;
+  }
+
+  function netDrop(G) {
+    if (refState.pinned) { // 원본 그림 위 제자리 근처면 딱 맞춰 앉힌다(혼자 하기와 같음)
+      const rx = (g.TW - g.W) / 2, ry = (g.TH - g.H) / 2;
+      if (Math.hypot(G.x - rx, G.y - ry) < snapTolerance()) { G.x = rx; G.y = ry; }
+    }
+    if (!wouldMerge(G)) clampGroup(G);
+    placeGroup(G);
+    net.send({ t: 'drop', gid: G.id, x: G.x, y: G.y, tol: snapTolerance() });
+  }
+
+  function netSend(o) { if (net && net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(o)); }
+
+  function netStart(first) {
+    net = {
+      ws: null, room: null, me: null, players: [], held: new Map(), cursors: new Map(),
+      first, closing: false, retry: 0, lastMove: 0, lastCur: 0, retryTimer: 0, send: netSend, welcomed: false,
+    };
+    netConnect();
+  }
+
+  function netConnect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/puzzle-ws`);
+    net.ws = ws;
+    ws.onopen = () => {
+      if (!net || ws !== net.ws) return;
+      // 처음엔 만들기/들어가기, 끊겼다 다시 붙을 때는 같은 방에 같은 사람으로 들어간다
+      const msg = net.room ? { t: 'join', room: net.room, pid: myPid(), name: net.first.name } : net.first.msg;
+      ws.send(JSON.stringify(msg));
+    };
+    ws.onmessage = (e) => {
+      if (!net || ws !== net.ws) return;
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      onNet(m);
+    };
+    ws.onclose = () => {
+      if (!net || ws !== net.ws || net.closing) return;
+      if (!net.welcomed) { netFail('여럿이 하기 서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.'); return; }
+      ui.netStatus.textContent = '연결이 끊겨서 다시 붙는 중…';
+      ui.netStatus.hidden = false;
+      net.retryTimer = setTimeout(() => { if (net && !net.closing) netConnect(); }, Math.min(8000, 800 * 2 ** net.retry++));
+    };
+  }
+
+  // 들어가기 전에 실패: 시작 화면으로 돌아가 이유를 보여준다
+  function netFail(msg) {
+    const wasGame = !!g;
+    netLeave();
+    if (wasGame) endGame();
+    showScreen('start');
+    ui.loading.hidden = true;
+    if (ui.multiDlg.hidden) setError(msg);
+    else { ui.multiError.textContent = msg; ui.multiError.hidden = false; ui.multiGo.disabled = false; }
+  }
+
+  function netLeave() {
+    if (!net) return;
+    net.closing = true;
+    clearTimeout(net.retryTimer);
+    try { net.ws && net.ws.close(); } catch { /* 이미 닫힘 */ }
+    net = null;
+    ui.cursors.innerHTML = '';
+    ui.players.hidden = true; ui.players.innerHTML = '';
+    ui.btnInvite.hidden = true; ui.invite.hidden = true; ui.netStatus.hidden = true;
+    ui.btnAgain.hidden = false;
+    if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname);
+    try { sessionStorage.removeItem('photo-puzzle-room'); } catch { /* 무시 */ }
+  }
+
+  const NET_ERRORS = {
+    nope: '방을 찾을 수 없어요. 퍼즐이 끝났거나 서버가 다시 켜졌을 수 있어요.',
+    full: '방이 꽉 찼어요(최대 8명).',
+    busy: '지금 열린 방이 너무 많아요. 잠시 후 다시 해 주세요.',
+    bad: '이 사진은 보낼 수 없어요. 다른 사진으로 해 주세요.',
+  };
+
+  function onNet(m) {
+    switch (m.t) {
+      case 'welcome': return onWelcome(m);
+      case 'error': {
+        const msg = NET_ERRORS[m.code] || '연결에 문제가 생겼어요.';
+        if (net.welcomed) { showToast(msg); netLeave(); endGame(); showScreen('start'); setError(msg); }
+        else netFail(msg);
+        return;
+      }
+      case 'players': net.players = m.players; renderPlayers(); return;
+      case 'grabbed': {
+        net.held.set(m.gid, m.by);
+        const G = g && g.byId.get(m.gid);
+        if (G) { markHeld(G, m.by); bringToTop(G); }
+        return;
+      }
+      case 'denied': {
+        if (g && g.drag && g.drag.G.id === m.gid) {
+          const { G } = g.drag;
+          G.x = g.drag.sx; G.y = g.drag.sy; placeGroup(G);
+          G.el.classList.remove('lifted');
+          g.drag = null; g.mode = null;
+          showToast('다른 사람이 먼저 잡았어요');
+        }
+        return;
+      }
+      case 'moved': {
+        const G = g && g.byId.get(m.gid);
+        if (!G || (g.drag && g.drag.G === G)) return;
+        G.x = m.x; G.y = m.y;
+        G.el.classList.add('remote');
+        placeGroup(G);
+        return;
+      }
+      case 'unheld': m.gids.forEach(unmarkHeld); return;
+      case 'dropped': return onDropped(m);
+      case 'laid': {
+        if (!g) return;
+        m.pos.forEach(([gid, x, y]) => { const G = g.byId.get(gid); if (G && !(g.drag && g.drag.G === G)) { G.x = x; G.y = y; } });
+        ui.world.classList.add('anim');
+        clearTimeout(g.animTimer);
+        g.animTimer = setTimeout(() => ui.world.classList.remove('anim'), 450);
+        m.pos.forEach(([gid]) => { const G = g.byId.get(gid); if (G) placeGroup(G); });
+        return;
+      }
+      case 'needRelease': if (m.by === net.me.pid) netRelease(); return;
+      case 'released': {
+        if (!g) return;
+        m.pos.forEach(([gid, x, y]) => { const G = g.byId.get(gid); if (G) { G.x = x; G.y = y; } });
+        showInterior(biggest());
+        updateHud();
+        return;
+      }
+      case 'cur': return drawCursor(m.pid, m.x, m.y);
+      case 'win': {
+        if (!g || g.done) return;
+        g.elapsed = m.elapsed; g.moves = m.moves;
+        g.start = performance.now() - m.elapsed;
+        win();
+        return;
+      }
+      default:
+    }
+  }
+
+  function biggest() { return g.groups.reduce((a, b) => (b.pieces.length > a.pieces.length ? b : a), g.groups[0]); }
+
+  function onWelcome(m) {
+    const first = !net.welcomed;
+    net.welcomed = true;
+    net.retry = 0;
+    net.room = m.room; net.me = m.you; net.players = m.players;
+    ui.netStatus.hidden = true;
+    ui.multiDlg.hidden = true;
+    history.replaceState(null, '', `${location.pathname}?room=${m.room}`);
+    try { sessionStorage.setItem('photo-puzzle-room', m.room); } catch { /* 무시 */ }
+    renderPlayers();
+    ui.btnInvite.hidden = false;
+    const apply = () => {
+      applyServerState(m);
+      if (first && net.first.host) openInvite();
+      else if (first) showToast(`${m.players.length}명이 맞추는 퍼즐에 들어왔어요`);
+    };
+    if (g && !first) { apply(); return; }       // 다시 붙음: 판은 그대로 두고 상태만 맞춘다
+    if (net.first.host) { apply(); return; }    // 방장은 이미 판을 만들어 두었다
+    // 초대받은 사람: 방장의 사진으로 같은 판을 만든다
+    const img = new Image();
+    img.onload = () => {
+      if (!net) return;
+      source = img; sourceURL = m.image; sourceShareable = true;
+      showScreen('game');
+      ui.loading.hidden = false;
+      setTimeout(() => { if (!net) return; buildGame(m.cfg.n, m.cfg.seed, m.cfg); apply(); }, 30);
+    };
+    img.onerror = () => netFail('방장의 사진을 열지 못했어요.');
+    img.src = m.image;
+  }
+
+  // 서버가 알려준 대로 덩어리를 다시 짠다(늦게 들어왔거나 다시 붙었을 때)
+  function applyServerState(m) {
+    if (g.drag) { g.drag.G.el.classList.remove('lifted'); g.drag = null; g.mode = null; }
+    ui.world.querySelectorAll('.group').forEach((el) => el.remove());
+    const map = new Map();
+    for (const p of g.grid) {
+      const gid = m.pg[p.r * g.cols + p.c];
+      let G = map.get(gid);
+      if (!G) {
+        G = { id: gid, x: 0, y: 0, el: document.createElement('div'), pieces: [], minR: Infinity, maxR: -Infinity, minC: Infinity, maxC: -Infinity, hidden: false };
+        G.el.className = 'group';
+        map.set(gid, G);
+      }
+      G.pieces.push(p); p.group = G; G.el.appendChild(p.el);
+      G.minR = Math.min(G.minR, p.r); G.maxR = Math.max(G.maxR, p.r);
+      G.minC = Math.min(G.minC, p.c); G.maxC = Math.max(G.maxC, p.c);
+    }
+    for (const [gid, x, y] of m.pos) { const G = map.get(gid); if (G) { G.x = x; G.y = y; } }
+    const early = m.phase === 'edge' || m.phase === 'releasing';
+    g.groups = []; g.reserve = [];
+    for (const G of map.values()) {
+      const vis = !early || G.pieces.length > 1 || G.pieces[0].edge;
+      G.hidden = !vis;
+      (vis ? g.groups : g.reserve).push(G);
+    }
+    g.groups.sort((a, b) => b.pieces.length - a.pieces.length); // 큰 덩어리가 아래
+    const frag = document.createDocumentFragment();
+    g.groups.forEach((G) => { placeGroup(G); frag.appendChild(G.el); });
+    ui.world.appendChild(frag);
+    g.byId = map;
+    g.phase = early ? 'edge' : 'all';
+    g.moves = m.moves;
+    g.start = performance.now() - m.elapsed;
+    net.held = new Map(m.held);
+    for (const [gid, by] of m.held) { const G = map.get(gid); if (G) markHeld(G, by); }
+    ui.hint.textContent = early ? '다 같이 테두리부터! 맞는 짝끼리 갖다 대면 딸깍' : '다 같이 안쪽 조각을 맞춰요 · 맞는 짝끼리 갖다 대면 딸깍';
+    updateHud();
+    if (m.phase === 'releasing' && m.releaseBy === net.me.pid) netRelease();
+    if (m.phase === 'done' && !g.done) { g.elapsed = m.elapsed; win(); }
+  }
+
+  // 테두리를 다 이은 사람이 안쪽 조각 자리를 계산해서 보낸다(모두에게 같은 자리로 나온다)
+  function netRelease() {
+    if (!g || !g.reserve.length) return;
+    layoutInterior(biggest());
+    net.send({ t: 'release', pos: g.reserve.map((G) => [G.id, G.x, G.y]) });
+  }
+
+  function onDropped(m) {
+    if (!g) return;
+    const G = g.byId.get(m.gid);
+    unmarkHeld(m.gid);
+    if (!G) return;
+    const mine = m.by === net.me.pid;
+    if (!mine && !(g.drag && g.drag.G === G)) { G.x = m.x; G.y = m.y; G.el.classList.remove('remote'); placeGroup(G); }
+    let R = G;
+    for (const [keep, gone, x, y] of m.merges) {
+      const K = g.byId.get(keep), D = g.byId.get(gone);
+      if (!K || !D) continue;
+      unmarkHeld(gone);
+      R = joinGroups(K, D, x, y);
+      R.el.classList.remove('remote');
+    }
+    if (m.merges.length) {
+      playClick();
+      R.el.classList.remove('snap'); void R.el.offsetWidth; R.el.classList.add('snap');
+      if (mine) {
+        if (navigator.vibrate) navigator.vibrate(12);
+        // 붙은 덩어리가 테이블 밖으로 삐져나왔으면 안으로 밀어 넣고 그 자리를 알린다
+        const bx = R.x, by = R.y;
+        clampGroup(R);
+        if (bx !== R.x || by !== R.y) {
+          R.el.style.transition = 'transform .25s ease';
+          placeGroup(R);
+          setTimeout(() => { R.el.style.transition = ''; }, 260);
+          net.send({ t: 'drop', gid: R.id, x: R.x, y: R.y, tol: 0 });
+        }
+      }
+    }
+    if (m.releaseBy && m.releaseBy === net.me.pid) netRelease();
+    updateHud();
+  }
+
+  function markHeld(G, pid) {
+    const p = net && net.players.find((q) => q.pid === pid);
+    G.el.classList.add('held');
+    G.el.style.setProperty('--hc', p ? p.color : '#fff');
+  }
+  function unmarkHeld(gid) {
+    if (net) net.held.delete(gid);
+    const G = g && g.byId.get(gid);
+    if (G) { G.el.classList.remove('held', 'remote'); }
+  }
+
+  function renderPlayers() {
+    ui.players.hidden = false;
+    ui.players.innerHTML = net.players.map((p) =>
+      `<span class="pl${p.pid === net.me.pid ? ' me' : ''}" style="--c:${esc(p.color)}" title="${esc(p.name)}${p.pid === net.me.pid ? ' (나)' : ''}">${esc([...p.name][0] || '?')}</span>`).join('')
+      // 좁은 화면에서는 얼굴 대신 인원수만
+      + `<span class="pl-count" title="${esc(net.players.map((p) => p.name).join(', '))}"><svg><use href="#i-users"/></svg>${net.players.length}</span>`;
+    // 나간 사람 커서 치우기
+    for (const [pid, el] of net.cursors) if (!net.players.some((p) => p.pid === pid)) { el.remove(); net.cursors.delete(pid); }
+  }
+
+  function drawCursor(pid, x, y) {
+    const p = net.players.find((q) => q.pid === pid);
+    if (!p) return;
+    let el = net.cursors.get(pid);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'cur';
+      el.innerHTML = '<svg viewBox="0 0 22 22"><path d="M3 2l15 7-6.4 2.2L9.3 18z"/></svg><span></span>';
+      ui.cursors.appendChild(el);
+      net.cursors.set(pid, el);
+    }
+    el.style.setProperty('--c', p.color);
+    el.querySelector('span').textContent = p.name;
+    el.style.transform = `translate(${x}px, ${y}px) scale(var(--inv, 1))`;
+  }
+
+  function sendCursor(e) {
+    if (!net || !net.welcomed || !g) return;
+    const t = performance.now();
+    if (t - net.lastCur < 80) return;
+    net.lastCur = t;
+    const w = toWorld(stagePoint(e));
+    net.send({ t: 'cur', x: w.x, y: w.y });
+  }
+
+  function inviteURL() { return `${location.origin}${location.pathname}?room=${net.room}`; }
+  function openInvite() {
+    ui.inviteLink.value = inviteURL();
+    ui.inviteCode.textContent = net.room;
+    ui.invite.hidden = false;
+  }
+  async function copyInvite() {
+    try { await navigator.clipboard.writeText(ui.inviteLink.value); }
+    catch { ui.inviteLink.select(); document.execCommand('copy'); }
+    ui.inviteCopy.textContent = '복사됨!';
+    setTimeout(() => { ui.inviteCopy.textContent = '복사'; }, 1500);
+  }
+
+  // 방장: 사진을 적당히 줄여 JPEG로(친구 폰도 금방 받게). 친구들과 똑같은 사진으로 판을 만들려고 방장도 이걸 쓴다.
+  function shrinkSource() {
+    const w0 = source.naturalWidth || source.width, h0 = source.naturalHeight || source.height;
+    let side = 1600, q = 0.85, url = '';
+    for (let i = 0; i < 5; i++) {
+      const k = Math.min(1, side / Math.max(w0, h0));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+      const x = c.getContext('2d');
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(source, 0, 0, c.width, c.height);
+      url = c.toDataURL('image/jpeg', q); // 다른 사이트가 막은 그림이면 여기서 SecurityError
+      if (url.length < 2_400_000) break;
+      side *= 0.8; q -= 0.07;
+    }
+    return new Promise((res, rej) => { const img = new Image(); img.onload = () => res({ img, url }); img.onerror = rej; img.src = url; });
+  }
+
+  function openMultiDialog(mode, code) {
+    ui.multiDlg.dataset.mode = mode;
+    ui.multiError.hidden = true;
+    ui.multiGo.disabled = false;
+    ui.multiName.value = savedName();
+    if (mode === 'host') {
+      ui.multiTitle.textContent = '친구랑 같이 하기';
+      ui.multiDesc.textContent = '방을 만들면 초대 링크가 생겨요. 최대 8명이 같은 퍼즐을 함께 맞춰요.';
+      ui.multiGo.textContent = '방 만들기';
+      ui.multiCancel.textContent = '취소';
+    } else {
+      ui.multiTitle.textContent = '퍼즐에 초대받았어요';
+      ui.multiDesc.textContent = `방 코드 ${code} · 이름을 정하고 들어가세요`;
+      ui.multiGo.textContent = '들어가기';
+      ui.multiCancel.textContent = '혼자 하기로';
+    }
+    ui.multiDlg.hidden = false;
+    setTimeout(() => ui.multiName.focus(), 50);
+  }
+
+  async function submitMulti() {
+    const name = ui.multiName.value.trim().slice(0, 12);
+    if (!name) { ui.multiName.focus(); return; }
+    try { localStorage.setItem('photo-puzzle-name', name); } catch { /* 무시 */ }
+    ui.multiError.hidden = true;
+    ui.multiGo.disabled = true;
+    if (ui.multiDlg.dataset.mode === 'join') {
+      const room = new URLSearchParams(location.search).get('room') || '';
+      netStart({ host: false, name, msg: { t: 'join', room, pid: myPid(), name } });
+      return;
+    }
+    // 방장: 사진 줄이기 → 판 만들기 → 방 만들기
+    const n = readCount();
+    if (!source || n == null) { ui.multiGo.disabled = false; return; }
+    if (!sourceShareable) {
+      ui.multiError.textContent = '이 사진은 그 사이트가 막아 둬서 친구들에게 보낼 수 없어요. 사진을 저장한 뒤 파일로 올려 주세요.';
+      ui.multiError.hidden = false; ui.multiGo.disabled = false;
+      return;
+    }
+    let shrunk;
+    try { shrunk = await shrinkSource(); } catch {
+      ui.multiError.textContent = '이 사진은 친구들에게 보낼 수 없어요. 사진을 저장한 뒤 파일로 올려 주세요.';
+      ui.multiError.hidden = false; ui.multiGo.disabled = false;
+      return;
+    }
+    endGame();
+    source = shrunk.img;
+    ui.multiDlg.hidden = true;
+    showScreen('game');
+    ui.loading.hidden = false;
+    setTimeout(() => {
+      buildGame(n, (Math.random() * 2 ** 32) >>> 0);
+      const cfg = { seed: g.seed, n, rows: g.rows, cols: g.cols, pw: g.pw, ph: g.ph, TW: g.TW, TH: g.TH };
+      const pos = g.groups.map((G) => [G.id, G.x, G.y]);
+      netStart({ host: true, name, msg: { t: 'create', pid: myPid(), name, image: shrunk.url, cfg, pos } });
+    }, 30);
+  }
+
   // ───────── 이벤트 연결 ─────────
   ui.file.addEventListener('change', () => { loadFile(ui.file.files[0]); ui.file.value = ''; });
   ui.drop.addEventListener('dragover', (e) => { e.preventDefault(); ui.drop.classList.add('over'); });
@@ -1054,7 +1565,8 @@
 
   ui.btnBack.addEventListener('click', () => {
     cancelAll();
-    if (g && !g.done && g.groups.length < g.total && !confirm('진행 중인 퍼즐을 그만둘까요?')) return;
+    if (net) { if (!confirm('방에서 나갈까요? 다른 사람들은 계속 맞출 수 있어요.')) return; }
+    else if (g && !g.done && g.groups.length < g.total && !confirm('진행 중인 퍼즐을 그만둘까요?')) return;
     endGame();
     showScreen('start');
   });
@@ -1077,7 +1589,10 @@
   });
   if (!document.documentElement.requestFullscreen) ui.btnFull.hidden = true;
   ui.btnShuffle.addEventListener('click', () => {
-    if (g && !g.done) scatter(g.groups.filter((G) => G.pieces.length === 1), true, busyRects());
+    if (!g || g.done) return;
+    const list = g.groups.filter((G) => G.pieces.length === 1 && !(net && heldByOther(G.id)) && !(g.drag && g.drag.G === G));
+    scatter(list, true, busyRects());
+    if (net) net.send({ t: 'layout', pos: list.map((G) => [G.id, G.x, G.y]) });
   });
   ui.btnSound.addEventListener('click', () => {
     muted = !muted;
@@ -1085,14 +1600,26 @@
     renderSound();
     if (!muted) playClick(); // 켰을 때 소리 확인
   });
-  ui.btnFit.addEventListener('click', () => { if (g) fitAll(); });
-  const zoomCenter = (f) => { if (!g) return; const st = ui.stage.getBoundingClientRect(); zoomAt(st.width / 2, st.height / 2, f); };
-  ui.btnZoomIn.addEventListener('click', () => zoomCenter(1.4));
-  ui.btnZoomOut.addEventListener('click', () => zoomCenter(1 / 1.4));
   ui.btnAgain.addEventListener('click', startGame);
   ui.btnNew.addEventListener('click', () => { endGame(); showScreen('start'); });
   ui.btnView.addEventListener('click', () => { ui.win.hidden = true; });
-  addEventListener('resize', () => { if (g) { clampCam(); applyCam(); } });
+  // 여럿이 하기
+  ui.startMulti.hidden = !MULTI_OK;
+  ui.startMulti.addEventListener('click', () => { if (source) openMultiDialog('host'); });
+  ui.multiForm.addEventListener('submit', (e) => { e.preventDefault(); submitMulti(); });
+  ui.multiCancel.addEventListener('click', () => {
+    ui.multiDlg.hidden = true;
+    if (net) { netLeave(); }
+    if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname);
+  });
+  ui.btnInvite.addEventListener('click', () => { if (net && net.room) openInvite(); });
+  ui.inviteCopy.addEventListener('click', copyInvite);
+  ui.inviteClose.addEventListener('click', () => { ui.invite.hidden = true; });
+  ui.invite.addEventListener('click', (e) => { if (e.target === ui.invite) ui.invite.hidden = true; });
+  ui.stage.addEventListener('pointermove', sendCursor);
+  // 창·전체 화면·폰 주소창 등으로 판 크기가 바뀌어도 가운데를 지킨다
+  if (window.ResizeObserver) new ResizeObserver(onStageResize).observe(ui.stage);
+  else addEventListener('resize', onStageResize);
 
   // pizzagame.app/puzzle/ 로 올라가 있을 때만 게임 고르기로 돌아가는 링크를 보인다
   if (location.pathname.startsWith('/puzzle')) $('#hub-link').hidden = false;
@@ -1103,7 +1630,23 @@
   buildPresets();
   updateGridInfo();
   renderSound();
+  // 초대 링크로 들어왔으면 이름부터 받는다
+  {
+    const code = new URLSearchParams(location.search).get('room');
+    const clean = code ? code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '';
+    let last = '';
+    try { last = sessionStorage.getItem('photo-puzzle-room') || ''; } catch { /* 무시 */ }
+    if (clean && MULTI_OK) {
+      // 그 방에서 하다가 새로고침한 거면 이름을 다시 묻지 않고 바로 들어간다
+      if (clean === last && savedName()) {
+        showScreen('game');
+        ui.loading.hidden = false;
+        netStart({ host: false, name: savedName(), msg: { t: 'join', room: clean, pid: myPid(), name: savedName() } });
+      } else openMultiDialog('join', clean);
+    }
+  }
   window.__puzzleDebug = () => g; // 자동 테스트용
+  window.__puzzleNet = () => net;
   window.__puzzleHit = (x, y) => groupAt({ x, y });
   window.__puzzleSource = () => ({ shareable: sourceShareable, url: sourceURL });
 })();

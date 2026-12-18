@@ -9,6 +9,7 @@ import { hasProfanity } from './profanity';
 import { serveStatic } from './static';
 import { Session } from './session';
 import { saveDrawing } from './gallery';
+import { PuzzleHub } from './puzzle';
 import type { ClientMsg, RoomInfo, ServerMsg } from '../shared/protocol';
 import type { Point } from '../shared/drawing';
 import { DOODLE_W, DOODLE_H } from '../shared/drawing';
@@ -192,6 +193,13 @@ const http = createServer((req, res) => {
 const wss = new WebSocketServer({ server: http });
 http.listen(PORT);
 
+/**
+ * 포토 퍼즐(/puzzle/) 여럿이 하기는 같은 포트의 /puzzle-ws 로 붙는다.
+ * PIZZART 방과는 아무것도 나누지 않는다 — 방 목록도, 인원도, 메시지 형식도 따로다.
+ */
+const puzzleHub = new PuzzleHub();
+puzzleHub.start(HEARTBEAT_MS);
+
 // 스트로크 메시지 초당 상한을 매초 리필한다
 setInterval(() => {
   for (const c of conns.values()) {
@@ -218,6 +226,7 @@ setInterval(() => {
 
 wss.on('connection', (socket, req) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
+  if (url.pathname === '/puzzle-ws') { puzzleHub.connect(socket); return; }
   // 주소에 ?room= 이 없으면 로비다. 예전에는 이 자리를 'LOBBY'라는 방 하나로 때웠는데,
   // 그러면 로비가 말만 로비지 다른 방과 구별이 안 됐다.
   // 들어오는 문에서 한 번 손질한다. 이 값이 방 열쇠이자 자리 지도의 열쇠라,
