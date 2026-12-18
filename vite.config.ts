@@ -9,6 +9,8 @@ export default defineConfig({
     // 터널을 뚫을 때도 하나만 뚫으면 되고, https면 wss가 자동으로 따라온다.
     proxy: {
       '/ws': { target: GAME_SERVER, ws: true },
+      // 포토 퍼즐 여럿이 하기
+      '/puzzle-ws': { target: GAME_SERVER, ws: true },
     },
     /**
      * vite는 자기가 아는 호스트 이름으로 온 요청만 받는다(DNS 리바인딩 방어).
