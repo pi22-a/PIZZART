@@ -11,6 +11,7 @@ export default defineConfig({
       '/ws': { target: GAME_SERVER, ws: true },
       // 포토 퍼즐 여럿이 하기
       '/puzzle-ws': { target: GAME_SERVER, ws: true },
+      '/puzzle-img': { target: GAME_SERVER.replace(/^ws/, 'http') },
     },
     /**
      * vite는 자기가 아는 호스트 이름으로 온 요청만 받는다(DNS 리바인딩 방어).

@@ -10,6 +10,7 @@ import { serveStatic } from './static';
 import { Session } from './session';
 import { saveDrawing } from './gallery';
 import { PuzzleHub } from './puzzle';
+import { createImageProxy } from './imgproxy';
 import type { ClientMsg, RoomInfo, ServerMsg } from '../shared/protocol';
 import type { Point } from '../shared/drawing';
 import { DOODLE_W, DOODLE_H } from '../shared/drawing';
@@ -170,6 +171,8 @@ function sessionFor(room: string): Session {
  */
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist');
 const static_ = serveStatic(dist);
+/** 포토 퍼즐 여럿이 하기: 다른 사이트가 막아 둔 그림을 대신 받아 온다(imgproxy.ts에 안전장치 설명) */
+const imageProxy = createImageProxy();
 
 const http = createServer((req, res) => {
   /*
@@ -180,6 +183,7 @@ const http = createServer((req, res) => {
    * 나는 실패는 그 대가를 치를 일이 아니다.
    */
   try {
+    if (imageProxy(req, res)) return;
     if (static_(req, res)) return;
     // dist가 없는 개발 중에 여기로 오는 것은 대개 /ws 오폭이다. 조용히 404를 준다.
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('없는 주소입니다');

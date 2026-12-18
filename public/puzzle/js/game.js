@@ -203,6 +203,22 @@
     attempt(true);
   }
 
+  // pizzagame.app 서버(/puzzle-img)가 그림을 대신 받아 같은 주소에서 내준다 → 줄여서 친구들에게 보낼 수 있다
+  function loadViaProxy(url) {
+    return new Promise((resolve, reject) => {
+      if (!/^https?:$/.test(location.protocol) || !/^https?:\/\//.test(url || '')) { reject(new Error('no proxy')); return; }
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (!img.naturalWidth || !img.naturalHeight) { reject(new Error('empty')); return; }
+        source = img; sourceShareable = true; // 화면에 보이는 사진 주소(sourceURL)는 그대로
+        resolve(img);
+      };
+      img.onerror = () => reject(new Error('proxy failed'));
+      img.src = `/puzzle-img?url=${encodeURIComponent(url)}`;
+    });
+  }
+
   function setSource(img, url, shareable = true) {
     sourceShareable = shareable;
     if (sourceURL && sourceURL !== url && sourceURL.startsWith('blob:')) URL.revokeObjectURL(sourceURL);
@@ -1497,9 +1513,17 @@
     const n = readCount();
     if (!source || n == null) { ui.multiGo.disabled = false; return; }
     if (!sourceShareable) {
-      ui.multiError.textContent = '이 사진은 그 사이트가 막아 둬서 친구들에게 보낼 수 없어요. 사진을 저장한 뒤 파일로 올려 주세요.';
-      ui.multiError.hidden = false; ui.multiGo.disabled = false;
-      return;
+      // 다른 사이트가 막아 둔 그림(핀터레스트 등): 우리 서버가 대신 받아 와야 줄여서 보낼 수 있다.
+      // 혼자 하기에는 필요 없어서, 여럿이 하기를 고를 때만 서버를 거친다.
+      const label = ui.multiGo.textContent;
+      ui.multiGo.textContent = '사진 가져오는 중…';
+      try { await loadViaProxy(sourceURL); } catch {
+        ui.multiGo.textContent = label;
+        ui.multiError.textContent = '이 사진은 가져오지 못했어요. 사진을 저장한 뒤 파일로 올려 주세요.';
+        ui.multiError.hidden = false; ui.multiGo.disabled = false;
+        return;
+      }
+      ui.multiGo.textContent = label;
     }
     let shrunk;
     try { shrunk = await shrinkSource(); } catch {
