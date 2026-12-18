@@ -23,7 +23,6 @@
     progress: $('#progress'), progressBar: $('#progress-bar'), pieces: $('#pieces'), timer: $('#timer'), loading: $('#loading'),
     btnBack: $('#btn-back'), btnShuffle: $('#btn-shuffle'),
     btnFull: $('#btn-full'), btnHelp: $('#btn-help'), help: $('#help'), btnHelpClose: $('#btn-help-close'),
-    btnFit: $('#btn-fit'), btnZoomIn: $('#btn-zoom-in'), btnZoomOut: $('#btn-zoom-out'),
     win: $('#win'), winStats: $('#win-stats'), btnAgain: $('#btn-again'), btnNew: $('#btn-new'), btnView: $('#btn-view'),
     confetti: $('#confetti'), btnSound: $('#btn-sound'), toast: $('#toast'), hint: $('#hint'),
     startMulti: $('#start-multi'), multiDlg: $('#multi-dlg'), multiForm: $('#multi-form'), multiTitle: $('#multi-title'),
@@ -343,7 +342,7 @@
     g = {
       seed, rows, cols, total, pw, ph, W, H, S, pad, R, TW, TH, src, grid, groups: visible, reserve, rand,
       phase: edgeFirst ? 'edge' : 'all', edgeCount,
-      cam: { s: 1, x: 0, y: 0 }, minS: 0.1, maxS: 3,
+      cam: { s: 1, x: 0, y: 0 }, fitS: 0, maxS: 1.6, lastSt: null,
       moves: 0, start: performance.now(), elapsed: 0, timerId: 0, done: false,
       drag: null, pointers: new Map(), mode: null, pan: null, pinch: null, animTimer: 0,
       byId: new Map(groups.map((G) => [G.id, G])), n,
@@ -354,7 +353,7 @@
     refState.pinned = false; refState.peek = false; renderRef();
     ui.world.classList.remove('done');
     ui.loading.hidden = true;
-    ui.hint.textContent = (edgeFirst ? '테두리부터! ' : '') + '맞는 짝끼리 갖다 대면 딸깍 · 빈 곳 끌기 = 이동 · 휠 = 확대';
+    ui.hint.textContent = (edgeFirst ? '테두리부터! ' : '') + '맞는 짝끼리 갖다 대면 딸깍 · 휠/두 손가락 = 확대';
     if (edgeFirst) showToast(`1단계: 테두리 조각 ${edgeCount}개부터 맞춰 보세요`);
     let seen = false;
     try { seen = localStorage.getItem('photo-puzzle-help-seen') === '1'; } catch { /* 무시 */ }
@@ -576,7 +575,7 @@
     g.groups.splice(g.groups.indexOf(frame), 0, ...list);
     setTimeout(() => list.forEach((G) => G.el.classList.remove('appear')), 700);
     playChime();
-    ui.hint.textContent = '안쪽 조각을 맞춰 완성하세요 · 빈 곳 드래그 = 이동 · 휠/두 손가락 = 확대';
+    ui.hint.textContent = '안쪽 조각을 맞춰 완성하세요 · 휠/두 손가락 = 확대';
     showToast(`테두리 완성! 나머지 조각 ${list.length}개가 나왔어요`);
     if (!g.drag) fitAll();
   }
@@ -599,43 +598,70 @@
     ui.cursors.style.setProperty('--inv', String(1 / cam.s));
   }
 
-  function clampCam() {
-    const st = ui.stage.getBoundingClientRect();
-    const { cam, TW, TH } = g;
-    cam.s = Math.min(g.maxS, Math.max(g.minS, cam.s));
-    // 테이블이 화면 가운데를 벗어나 완전히 사라지지 않게
-    cam.x = Math.min(st.width / 2, Math.max(st.width / 2 - TW * cam.s, cam.x));
-    cam.y = Math.min(st.height / 2, Math.max(st.height / 2 - TH * cam.s, cam.y));
-  }
+  // 퍼즐판(테이블)은 늘 화면 가운데에 꽉 차게 놓는다(피자님 결정). 버튼은 없고
+  // 휠·두 손가락으로 확대만 된다. 끝까지 축소하면 다시 정확히 가운데. 판 밖으로는 못 나간다.
+  // 다 맞춘 뒤에는 완성된 그림을 가운데에 크게.
+  const camMargin = (st) => (st.width < 560 ? 10 : 48); // 위아래·좌우 같은 여백 → 정확히 가운데
 
-  // 화면 가장자리의 확대 버튼(왼쪽 아래)·안내 문구(아래)에 조각이 가리지 않도록 여백을 둔다
-  const FIT_INSET = { l: 66, r: 14, t: 14, b: 50 };
-  function fitRect(x, y, w, h, margin = 1) {
-    const st = ui.stage.getBoundingClientRect();
-    const narrow = st.width < 560;
-    const ins = narrow ? { l: 8, r: 8, t: 8, b: 60 } : FIT_INSET;
-    const aw = Math.max(50, st.width - ins.l - ins.r), ah = Math.max(50, st.height - ins.t - ins.b);
-    const s = Math.min(aw / w, ah / h) * margin;
-    g.cam.s = s;
-    g.cam.x = ins.l + (aw - w * s) / 2 - x * s;
-    g.cam.y = ins.t + (ah - h * s) / 2 - y * s;
-    clampCam();
-    applyCam();
+  function fitScale(st) {
+    const m = camMargin(st);
+    return Math.min(Math.max(50, st.width - m * 2) / g.TW, Math.max(50, st.height - m * 2) / g.TH);
   }
 
   function fitAll() {
     const st = ui.stage.getBoundingClientRect();
-    g.minS = Math.min(st.width / g.TW, st.height / g.TH) * 0.6;
-    fitRect(0, 0, g.TW, g.TH);
+    g.lastSt = st;
+    g.fitS = fitScale(st);
+    g.maxS = Math.max(g.fitS, 1.6); // 조각 한 칸이 화면에서 약 130px까지
+    const G = g.done && g.groups[0];
+    const [x, y, w, h, k] = G ? [G.x, G.y, g.W, g.H, 0.85] : [0, 0, g.TW, g.TH, 1];
+    const m = camMargin(st);
+    const s = G ? Math.min((st.width - m * 2) / w, (st.height - m * 2) / h) * k : g.fitS;
+    g.cam.s = s;
+    g.cam.x = (st.width - w * s) / 2 - x * s;
+    g.cam.y = (st.height - h * s) / 2 - y * s;
+    applyCam();
+  }
+
+  // 판이 화면보다 작은 쪽은 가운데, 큰 쪽은 판 가장자리 밖이 안 보이게 붙잡는다
+  function clampCam(st = ui.stage.getBoundingClientRect()) {
+    const { cam } = g;
+    const m = camMargin(st);
+    const axis = (pos, view, size) => {
+      const len = size * cam.s;
+      if (len <= view - m * 2 + 0.5) return (view - len) / 2;
+      return Math.min(m, Math.max(view - m - len, pos));
+    };
+    cam.x = axis(cam.x, st.width, g.TW);
+    cam.y = axis(cam.y, st.height, g.TH);
   }
 
   function zoomAt(sx, sy, factor) {
+    if (!g || g.done) return;
     const { cam } = g;
     const wx = (sx - cam.x) / cam.s, wy = (sy - cam.y) / cam.s;
-    cam.s = Math.min(g.maxS, Math.max(g.minS, cam.s * factor));
+    cam.s = Math.min(g.maxS, Math.max(g.fitS, cam.s * factor));
+    if (cam.s <= g.fitS * 1.001) { fitAll(); return; } // 끝까지 축소 = 가운데
     cam.x = sx - wx * cam.s;
     cam.y = sy - wy * cam.s;
     clampCam();
+    applyCam();
+  }
+
+  // 창 크기가 바뀌면: 축소 상태면 다시 가운데, 확대 중이면 보던 곳을 가운데에 두고 같은 배율 유지
+  function onStageResize() {
+    if (!g) return;
+    const st = ui.stage.getBoundingClientRect();
+    const ratio = g.fitS ? g.cam.s / g.fitS : 1;
+    if (g.done || ratio <= 1.001 || !g.lastSt) { fitAll(); return; }
+    const cx = (g.lastSt.width / 2 - g.cam.x) / g.cam.s, cy = (g.lastSt.height / 2 - g.cam.y) / g.cam.s;
+    g.fitS = fitScale(st);
+    g.maxS = Math.max(g.fitS, 1.6);
+    g.cam.s = Math.min(g.maxS, g.fitS * ratio);
+    g.cam.x = st.width / 2 - cx * g.cam.s;
+    g.cam.y = st.height / 2 - cy * g.cam.s;
+    g.lastSt = st;
+    clampCam(st);
     applyCam();
   }
 
@@ -768,11 +794,14 @@
       if (net) net.send({ t: 'grab', gid: G.id });
       g.mode = 'drag';
     } else {
+      // 빈 곳 끌기: 확대했을 때만 화면 이동(축소 상태는 늘 가운데 고정).
+      // 다 맞춘 뒤 탭하면 완성 창을 다시 띄우려고 위치는 늘 기억
       g.mode = 'pan';
       g.pan = { id: e.pointerId, sx: sp.x, sy: sp.y, cx: g.cam.x, cy: g.cam.y };
-      ui.stage.classList.add('panning');
     }
   }
+
+  const zoomedIn = () => g.fitS && g.cam.s > g.fitS * 1.001 && !g.done;
 
   function onMove(e) {
     if (!g || !g.pointers.has(e.pointerId)) return;
@@ -787,10 +816,12 @@
       placeGroup(G);
       if (net) netMove(G);
     } else if (g.mode === 'pan' && g.pan && e.pointerId === g.pan.id) {
+      if (!zoomedIn()) return;
       g.cam.x = g.pan.cx + (sp.x - g.pan.sx);
       g.cam.y = g.pan.cy + (sp.y - g.pan.sy);
       clampCam();
       applyCam();
+      ui.stage.classList.add('panning');
     } else if (g.mode === 'pinch' && g.pointers.size >= 2) {
       const [a, b] = [...g.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
@@ -970,7 +1001,7 @@
     G.el.appendChild(clean);
     ui.world.classList.add('done');
     refState.pinned = false; refState.peek = false; renderRef();
-    fitRect(G.x, G.y, g.W, g.H, 0.85);
+    fitAll();
     ui.btnAgain.hidden = !!net;
     if (net) {
       const names = net.players.map((p) => esc(p.name)).join(', ');
@@ -1368,7 +1399,9 @@
   function renderPlayers() {
     ui.players.hidden = false;
     ui.players.innerHTML = net.players.map((p) =>
-      `<span class="pl${p.pid === net.me.pid ? ' me' : ''}" style="--c:${esc(p.color)}" title="${esc(p.name)}${p.pid === net.me.pid ? ' (나)' : ''}">${esc([...p.name][0] || '?')}</span>`).join('');
+      `<span class="pl${p.pid === net.me.pid ? ' me' : ''}" style="--c:${esc(p.color)}" title="${esc(p.name)}${p.pid === net.me.pid ? ' (나)' : ''}">${esc([...p.name][0] || '?')}</span>`).join('')
+      // 좁은 화면에서는 얼굴 대신 인원수만
+      + `<span class="pl-count" title="${esc(net.players.map((p) => p.name).join(', '))}"><svg><use href="#i-users"/></svg>${net.players.length}</span>`;
     // 나간 사람 커서 치우기
     for (const [pid, el] of net.cursors) if (!net.players.some((p) => p.pid === pid)) { el.remove(); net.cursors.delete(pid); }
   }
@@ -1567,10 +1600,6 @@
     renderSound();
     if (!muted) playClick(); // 켰을 때 소리 확인
   });
-  ui.btnFit.addEventListener('click', () => { if (g) fitAll(); });
-  const zoomCenter = (f) => { if (!g) return; const st = ui.stage.getBoundingClientRect(); zoomAt(st.width / 2, st.height / 2, f); };
-  ui.btnZoomIn.addEventListener('click', () => zoomCenter(1.4));
-  ui.btnZoomOut.addEventListener('click', () => zoomCenter(1 / 1.4));
   ui.btnAgain.addEventListener('click', startGame);
   ui.btnNew.addEventListener('click', () => { endGame(); showScreen('start'); });
   ui.btnView.addEventListener('click', () => { ui.win.hidden = true; });
@@ -1588,7 +1617,9 @@
   ui.inviteClose.addEventListener('click', () => { ui.invite.hidden = true; });
   ui.invite.addEventListener('click', (e) => { if (e.target === ui.invite) ui.invite.hidden = true; });
   ui.stage.addEventListener('pointermove', sendCursor);
-  addEventListener('resize', () => { if (g) { clampCam(); applyCam(); } });
+  // 창·전체 화면·폰 주소창 등으로 판 크기가 바뀌어도 가운데를 지킨다
+  if (window.ResizeObserver) new ResizeObserver(onStageResize).observe(ui.stage);
+  else addEventListener('resize', onStageResize);
 
   // pizzagame.app/puzzle/ 로 올라가 있을 때만 게임 고르기로 돌아가는 링크를 보인다
   if (location.pathname.startsWith('/puzzle')) $('#hub-link').hidden = false;

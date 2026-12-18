@@ -220,19 +220,6 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 #world.done .clean { opacity: 1; transition: opacity 1s .2s; }
 #world.done .piece { opacity: 0; transition: opacity 1s .2s; }
 
-/* ───────── 떠 있는 컨트롤 ───────── */
-.zoom {
-  position: absolute; left: 14px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 3;
-  display: flex; flex-direction: column; padding: 4px; gap: 2px;
-  background: rgba(255,255,255,.96); border-radius: 16px; box-shadow: 0 8px 24px rgba(45,28,12,.35);
-}
-.zoom button {
-  width: 42px; height: 42px; border: 0; border-radius: 12px; background: transparent; color: var(--ink);
-  display: grid; place-items: center;
-}
-.zoom button:hover { background: #f3ebdf; color: var(--cocoa-dark); }
-.zoom button + button { position: relative; }
-
 .hint {
   position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3;
   margin: 0; padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink);
@@ -372,4 +359,16 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
   .start-row { flex-direction: column; }
   .players .pl { width: 26px; height: 26px; font-size: 12px; }
   .players .pl:nth-child(n+4) { display: none; }
+}
+.players .pl-count { display: none; }
+@media (max-width: 520px) {
+  /* 여럿이 하기일 때 폰 화면: 얼굴 대신 인원수, 시계는 숨김(끝나면 결과에 나온다) */
+  .players .pl { display: none; }
+  .players .pl-count {
+    display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 8px; border-radius: 14px;
+    background: rgba(255,255,255,.14); color: #fff; font-weight: 800; font-size: 13px;
+  }
+  .players .pl-count svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; }
+  .bar:has(#btn-invite:not([hidden])) .clock { display: none; }
+  .bbtn { min-width: 36px; padding: 0 6px; }
 }
