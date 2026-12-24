@@ -83,8 +83,35 @@ const Jigsaw = (() => {
     return p;
   }
 
+  // 조각의 네 변을 따로 연 Path2D로 [위, 오른쪽, 아래, 왼쪽] (piecePath와 같은 좌표·방향)
+  // 붙은 덩어리를 그릴 때 바깥 변에만 윤곽선·베벨을, 안쪽 변에는 옅은 이음선만 긋는 데 쓴다.
+  function pieceEdges(r, c, rows, cols, tabs, pw, ph, s, pad) {
+    const top = r === 0 ? null : tabs.h[r - 1][c];
+    const bottom = r === rows - 1 ? null : tabs.h[r][c];
+    const left = c === 0 ? null : tabs.v[r][c - 1];
+    const right = c === cols - 1 ? null : tabs.v[r][c];
+    const x0 = pad, y0 = pad, x1 = pad + pw, y1 = pad + ph;
+    const mk = (sx, sy, segs, map, ex, ey) => {
+      const p = new Path2D();
+      p.moveTo(sx, sy);
+      if (segs) {
+        for (const [c1, c2, e] of segs) {
+          const A = map(c1), B = map(c2), E = map(e);
+          p.bezierCurveTo(A[0], A[1], B[0], B[1], E[0], E[1]);
+        }
+      } else p.lineTo(ex, ey);
+      return p;
+    };
+    return [
+      mk(x0, y0, top && edgeSegs(top), ([u, v]) => [x0 + u * pw, y0 + v * s], x1, y0),
+      mk(x1, y0, right && edgeSegs(right), ([u, v]) => [x1 + v * s, y0 + u * ph], x1, y1),
+      mk(x1, y1, bottom && reverseSegs(edgeSegs(bottom)), ([u, v]) => [x0 + u * pw, y1 + v * s], x0, y1),
+      mk(x0, y1, left && reverseSegs(edgeSegs(left)), ([u, v]) => [x0 + v * s, y0 + u * ph], x0, y0),
+    ];
+  }
+
   // 탭이 조각 밖으로 나갈 수 있는 최대 거리(S 배수) — 캔버스 여백 계산용
   const MAX_REACH = 3 * TAB[1] + JIT;
 
-  return { makeTabs, piecePath, MAX_REACH };
+  return { makeTabs, piecePath, pieceEdges, MAX_REACH };
 })();

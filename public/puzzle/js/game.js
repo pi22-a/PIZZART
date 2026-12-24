@@ -324,22 +324,14 @@
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const path = Jigsaw.piecePath(r, c, rows, cols, tabs, pw, ph, S, pad);
-        const el = document.createElement('canvas');
-        el.className = 'piece';
-        el.width = Math.ceil(cw * R); el.height = Math.ceil(chh * R);
-        el.style.width = cw + 'px'; el.style.height = chh + 'px';
-        el.style.transform = `translate(${c * pw - pad}px, ${r * ph - pad}px)`;
-        const ctx = el.getContext('2d');
-        ctx.scale(R, R);
-        drawPiece(ctx, path, src, pad - c * pw, pad - r * ph, W, H, R);
+        const edges = Jigsaw.pieceEdges(r, c, rows, cols, tabs, pw, ph, S, pad);
         const edge = r === 0 || c === 0 || r === rows - 1 || c === cols - 1;
-        const p = { r, c, el, path, group: null, edge };
+        const p = { r, c, path, edges, group: null, edge };
         grid[r * cols + c] = p;
         // 처음엔 조각 하나 = 그룹 하나. 그룹 좌표 = 완성 그림의 왼쪽 위가 놓일 자리
         // 덩어리 번호 = 처음 조각의 번호. 합쳐지면 조각이 많은 쪽 번호가 남는다(서버도 같은 규칙)
         const G = { id: r * cols + c, x: 0, y: 0, el: document.createElement('div'), pieces: [p], minR: r, maxR: r, minC: c, maxC: c };
         G.el.className = 'group';
-        G.el.appendChild(el);
         p.group = G;
         groups.push(G);
         G.hidden = false;
@@ -365,6 +357,7 @@
       drag: null, pointers: new Map(), mode: null, pan: null, pinch: null, animTimer: 0,
       byId: new Map(groups.map((G) => [G.id, G])), n,
     };
+    groups.forEach(renderGroup);
     // 가운데는 비워 두고(테두리를 맞출 자리) 그 바깥에 테두리 조각을 뿌린다
     scatter(visible, false, [centerRect()]);
     fitAll();
@@ -390,27 +383,76 @@
     refState.pinned = false; refState.peek = false; renderRef();
   }
 
-  // 조각 한 개 그리기: 그림자 → 그림 → 안쪽 림·베벨 → 바깥 윤곽선 (미리 그려 두고 CSS filter는 안 씀)
-  function drawPiece(ctx, path, src, ox, oy, W, H, R) {
+  // 덩어리 하나를 캔버스 한 장으로 그린다: 그림자 → 그림 → 바깥 변에만 림·베벨 → 안쪽 이음선 → 바깥 윤곽선
+  // (조각마다 따로 그리면 그림자·베벨이 옆 조각 위에 겹쳐 붙은 자리가 지저분해진다)
+  function renderGroup(G) {
+    const { pw, ph, pad, R, cols, grid } = g;
+    const bx = G.minC * pw - pad, by = G.minR * ph - pad;
+    const w = (G.maxC - G.minC + 1) * pw + 2 * pad, h = (G.maxR - G.minR + 1) * ph + 2 * pad;
+    let cv = G.cv;
+    if (!cv) { cv = G.cv = document.createElement('canvas'); cv.className = 'piece'; G.el.appendChild(cv); }
+    const pxW = Math.ceil(w * R), pxH = Math.ceil(h * R);
+    if (cv.width !== pxW || cv.height !== pxH) { cv.width = pxW; cv.height = pxH; }
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    cv.style.transform = `translate(${bx}px, ${by}px)`;
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pxW, pxH);
+    ctx.setTransform(R, 0, 0, R, 0, 0);
+
+    const body = new Path2D(), outer = new Path2D(), seams = new Path2D();
+    const inG = (r, c) => r >= 0 && c >= 0 && r < g.rows && c < cols && grid[r * cols + c].group === G;
+    for (const p of G.pieces) {
+      const m = new DOMMatrix([1, 0, 0, 1, p.c * pw - pad - bx, p.r * ph - pad - by]);
+      body.addPath(p.path, m);
+      // 위·오른쪽·아래·왼쪽 이웃이 같은 덩어리면 안쪽 이음선(한 번만: 위·왼쪽 쪽에서), 아니면 바깥 변
+      const nb = [[p.r - 1, p.c], [p.r, p.c + 1], [p.r + 1, p.c], [p.r, p.c - 1]];
+      for (let k = 0; k < 4; k++) {
+        if (inG(nb[k][0], nb[k][1])) { if (k === 0 || k === 3) seams.addPath(p.edges[k], m); }
+        else outer.addPath(p.edges[k], m);
+      }
+    }
+
     // 그림자(캔버스 그림자는 변환 배율을 무시하므로 R을 곱한다)
     ctx.save();
     ctx.fillStyle = '#2a2f2c';
     ctx.shadowColor = 'rgba(12,15,22,0.42)'; ctx.shadowBlur = 4 * R; ctx.shadowOffsetX = 1.5 * R; ctx.shadowOffsetY = 2.5 * R;
-    ctx.fill(path);
+    ctx.fill(body);
     ctx.shadowColor = 'rgba(10,12,18,0.32)'; ctx.shadowBlur = 1.5 * R; ctx.shadowOffsetX = 0.5 * R; ctx.shadowOffsetY = 1 * R;
-    ctx.fill(path);
+    ctx.fill(body);
     ctx.restore();
     // 그림과 안쪽 테두리
     ctx.save();
-    ctx.clip(path);
-    ctx.drawImage(src, ox, oy, W, H);
-    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.stroke(path); // 어두운 조각용 안쪽 림
+    ctx.clip(body);
+    ctx.drawImage(g.src, -bx, -by, g.W, g.H);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // 붙은 자리: 실제 퍼즐처럼 가느다란 칼금만 살짝
+    ctx.lineWidth = 0.9; ctx.strokeStyle = 'rgba(12,15,22,0.22)'; ctx.stroke(seams);
+    ctx.translate(0.6, 0.6); ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.stroke(seams);
+    ctx.setTransform(R, 0, 0, R, 0, 0);
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.stroke(outer); // 어두운 조각용 안쪽 림
     ctx.lineWidth = 1.8;
-    ctx.translate(1.1, 1.1); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke(path);
-    ctx.translate(-2.2, -2.2); ctx.strokeStyle = 'rgba(10,12,18,0.45)'; ctx.stroke(path);
+    ctx.translate(1.1, 1.1); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke(outer);
+    ctx.translate(-2.2, -2.2); ctx.strokeStyle = 'rgba(10,12,18,0.45)'; ctx.stroke(outer);
     ctx.restore();
     // 밝은 조각용 바깥 윤곽선
-    ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(15,18,26,0.55)'; ctx.stroke(path);
+    ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(15,18,26,0.55)'; ctx.stroke(outer);
+  }
+
+  // 한 번에 여러 덩어리가 붙어도 화면에 그리기 전에 한 번만 다시 그린다
+  const dirty = new Set();
+  let dirtyRaf = 0;
+  function markDirty(G) {
+    dirty.add(G);
+    if (!dirtyRaf) dirtyRaf = requestAnimationFrame(flushDirty);
+  }
+  function flushDirty() {
+    dirtyRaf = 0;
+    if (g) for (const G of dirty) if (g.byId.get(G.id) === G) renderGroup(G);
+    dirty.clear();
+  }
+  function dropCanvas(G) {
+    if (G.cv) { G.cv.width = G.cv.height = 0; G.cv.remove(); G.cv = null; }
   }
 
   // 테이블 질감 타일(1024px, 이음새 없음): 밝은 그레이지(#e5e0d6) 가죽 — 얼룩 + 오돌토돌한 결 + 잔주름 + 잔 노이즈
@@ -769,7 +811,6 @@
     for (const p of gone.pieces) {
       p.group = keep;
       keep.pieces.push(p);
-      keep.el.appendChild(p.el);
     }
     keep.minR = Math.min(keep.minR, gone.minR); keep.maxR = Math.max(keep.maxR, gone.maxR);
     keep.minC = Math.min(keep.minC, gone.minC); keep.maxC = Math.max(keep.maxC, gone.maxC);
@@ -777,6 +818,8 @@
     if (gi >= 0) g.groups.splice(gi, 1);
     g.byId.delete(gone.id);
     gone.el.remove();
+    dropCanvas(gone);
+    markDirty(keep);
     placeGroup(keep);
     bringToTop(keep);
     return keep;
@@ -1325,6 +1368,7 @@
   function applyServerState(m) {
     if (g.drag) { g.drag.G.el.classList.remove('lifted'); g.drag = null; g.mode = null; }
     ui.world.querySelectorAll('.group').forEach((el) => el.remove());
+    g.byId.forEach(dropCanvas); g.reserve.forEach(dropCanvas);
     const map = new Map();
     for (const p of g.grid) {
       const gid = m.pg[p.r * g.cols + p.c];
@@ -1334,7 +1378,7 @@
         G.el.className = 'group';
         map.set(gid, G);
       }
-      G.pieces.push(p); p.group = G; G.el.appendChild(p.el);
+      G.pieces.push(p); p.group = G;
       G.minR = Math.min(G.minR, p.r); G.maxR = Math.max(G.maxR, p.r);
       G.minC = Math.min(G.minC, p.c); G.maxC = Math.max(G.maxC, p.c);
     }
@@ -1351,6 +1395,7 @@
     g.groups.forEach((G) => { placeGroup(G); frag.appendChild(G.el); });
     ui.world.appendChild(frag);
     g.byId = map;
+    map.forEach(renderGroup);
     g.phase = early ? 'edge' : 'all';
     g.moves = m.moves;
     g.start = performance.now() - m.elapsed;
