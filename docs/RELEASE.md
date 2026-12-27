@@ -301,6 +301,13 @@ sudo systemctl restart pizzart
 
 ---
 
+## 피자 창고(`/share/`) 채우기
+
+컴퓨터용 게임 압축 파일을 비밀번호로 나누는 곳. 내용물은 서버의 `~/PIZZART/data/share/`에만 있고 git에는 없다.
+**서버를 새로 만들면 다시 채워야 한다.** 쓰는 법은 `scripts/share.mjs` 머리에 있다(`npm run share -- list`).
+
+---
+
 ## 브랜치와 태그
 
 지금까지는 개발 브랜치(`v1.6`)에서 계속 작업하고 `main`은 뒤처져 있었다. 지인 테스트만
