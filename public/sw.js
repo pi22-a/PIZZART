@@ -19,7 +19,7 @@
  * 찾기가 아주 어렵다. 온라인일 때는 언제나 서버 것을 쓰고, 캐시는 오직 끊겼을 때의
  * 대비책으로만 둔다.
  */
-const CACHE = 'pizzart-v2';
+const CACHE = 'pizzart-v3';
 const OFFLINE = 'offline.html';
 
 self.addEventListener('install', (e) => {
@@ -47,6 +47,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/ws')) return;
+  // 피자 창고(/share)는 비밀번호로 잠근 자리다. 캐시에 남기지 않는다(파일도 수십 MB).
+  if (url.pathname.startsWith('/share')) return;
   // 유니티 웹 빌드(뿡파이터즈 /bbong, 피자를 지켜라 /defense, 피자 대시 /dash, 토핑 대소동 /topping, 셰프의 결투 /duel)는 수십 MB라 대비책 캐시에 넣지 않는다.
   // 브라우저 HTTP 캐시로 충분하다.
   if (url.pathname.startsWith('/bbong') || url.pathname.startsWith('/defense') || url.pathname.startsWith('/dash') || url.pathname.startsWith('/topping') || url.pathname.startsWith('/duel')) return;
