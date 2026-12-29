@@ -12,7 +12,7 @@
  * 서버 주소와 키는 배포와 똑같이 PIZZART_HOST, PIZZART_KEY 에서 읽는다.
  */
 import { spawnSync } from 'node:child_process';
-import { randomBytes, scryptSync } from 'node:crypto';
+import { createHash, randomBytes, scryptSync } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
@@ -56,7 +56,7 @@ if (cmd === 'list') {
     ssh(`mv ${DIR}/files/.up-${file} ${DIR}/files/${file}`);
   }
   const old = games.find((g) => g.id === id);
-  const g = { id, name: opt('name'), desc: opt('desc'), players: opt('players') || '1명', version, date: day, file, download: `${opt('name')} ${version}.zip` };
+  const g = { id, name: opt('name'), desc: opt('desc'), players: opt('players') || '1명', version, date: day, file, download: `${opt('name')} ${version}.zip`, sha256: createHash('sha256').update(readFileSync(target)).digest('hex') };
   write('games.json', [g, ...games.filter((x) => x.id !== id)]);
   if (old) drop(old.file);
   console.log(`  ✓ ${g.name} ${version} 올림 (${basename(target)})`);

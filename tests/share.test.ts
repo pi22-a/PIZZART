@@ -18,7 +18,7 @@ const ticket = async () => (await login('open-sesame')).headers.get('set-cookie'
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'pizza-share-')); mkdirSync(join(dir, 'files'));
-  const g = { id: 'a', name: '<b>게임</b>', desc: '설명', players: '2~4명', version: '0.2', date: '2026-12-28', file: 'a-1.zip', download: '게임.zip' };
+  const g = { id: 'a', name: '<b>게임</b>', desc: '설명', players: '2~4명', version: '0.2', date: '2026-12-28', file: 'a-1.zip', download: '게임.zip', sha256: 'c'.repeat(64) };
   writeFileSync(join(dir, 'files', 'a-1.zip'), 'ZIPDATA'); writeFileSync(join(dir, 'files', 'hidden.zip'), 'HIDDEN');
   writeFileSync(join(dir, 'games.json'), JSON.stringify([g, { ...g, id: 'b', file: '../password.json' }, { ...g, id: 'c', file: 'gone.zip' }]));
   setPassword('open-sesame');
@@ -62,6 +62,18 @@ describe('피자 창고', () => {
     for (const p of ['hidden.zip', '..%2fpassword.json', '../password.json', '%2e%2e/password.json', '']) {
       const r = await call(`/share/files/${p}`, { headers: { cookie } }); expect(r.status).toBe(404); expect(await r.text()).not.toContain('hash');
     }
+  });
+  it('게임 안 업데이트: 새 판 번호는 알려 주고, 파일은 표가 있어야 준다', async () => {
+    const latest = await call('/share/api/latest/a'); expect(await latest.json()).toEqual({ version: '0.2', size: 7, sha256: 'c'.repeat(64) }); expect(latest.headers.get('cache-control')).toContain('no-store');
+    for (const id of ['b', 'c', 'zzz']) expect((await call(`/share/api/latest/${id}`)).status).toBe(404);
+    const no = await call('/share/api/get/a'); expect(no.status).toBe(401); expect(await no.text()).not.toContain('ZIPDATA');
+    const ask = (password: string) => call('/share/api/login', { method: 'POST', body: new URLSearchParams({ password }), headers: { 'cf-connecting-ip': '7.7.7.7' } });
+    const bad = await ask('wrong'); expect(bad.status).toBe(401); expect(await bad.json()).not.toHaveProperty('ticket');
+    const { ticket: t } = await (await ask('open-sesame')).json() as { ticket: string }; const headers = { cookie: `pizza_share=${t}` };
+    expect(await (await call('/share/api/get/a', { headers })).text()).toBe('ZIPDATA'); expect((await call('/share/api/get/b', { headers })).status).toBe(404);
+    const was = clock; clock += 300 * 24 * 3600 * 1000; expect((await call('/share/api/get/a', { headers })).status).toBe(200); clock += 70 * 24 * 3600 * 1000; expect((await call('/share/api/get/a', { headers })).status).toBe(401); clock = was;
+    setPassword('changed'); expect((await call('/share/api/get/a', { headers })).status).toBe(401); setPassword('open-sesame');
+    for (let i = 0; i < 10; i++) await ask('x'); expect((await ask('open-sesame')).status).toBe(429); expect((await login('open-sesame', '7.7.7.7')).status).toBe(429);
   });
   it('시간이 지나거나 비밀번호를 바꾸면 예전 표가 끊긴다', async () => {
     const cookie = await ticket(); const was = clock;

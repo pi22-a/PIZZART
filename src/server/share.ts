@@ -15,6 +15,11 @@ import { gatePage, listPage } from './share-page';
  *   data/share/contact.json    { email }        비밀번호를 모르는 사람이 물어볼 곳(없으면 안내도 없다)
  *   data/share/files/          압축 파일. games.json에 적힌 것만 나간다
  *
+ * 게임 안 업데이트(/share/api/):
+ *   GET  latest/<id>   { version, size, sha256 }  새 판이 있는지. **비밀번호 없이도 답한다**(id를 아는 게임이 켜질 때 묻는다)
+ *   POST login         password → { ticket }      맞으면 1년짜리 표. 게임은 비밀번호 대신 이것만 기억한다
+ *   GET  get/<id>      표가 있어야 압축 파일을 준다
+ *
  * password.json이 없으면 창고는 닫혀 있다(404). 설정을 빠뜨렸을 때 열려 버리는 것보다 낫다.
  */
 export interface ShareGame {
@@ -23,10 +28,14 @@ export interface ShareGame {
   file: string;
   /** 받는 사람에게 보일 이름 */
   download: string;
+  /** 압축 파일의 sha256. 있어야 게임 안에서 업데이트할 수 있다 */
+  sha256?: string;
 }
 
 const COOKIE = 'pizza_share';
 const STAY_MS = 30 * 24 * 60 * 60 * 1000;
+/** 게임 안 업데이트가 받는 표. 달마다 비밀번호를 묻지 않게 길다. 비밀번호를 바꾸면 이것도 끊긴다 */
+const APP_STAY_MS = 365 * 24 * 60 * 60 * 1000;
 const BODY_MAX = 1024;
 /** 한 곳에서 10분에 이만큼 틀리면 쉬게 한다 */
 const TRIES = 10;
@@ -95,20 +104,25 @@ export function createShare(dir: string, now: () => number = Date.now) {
   const go = (res: ServerResponse, to: string, extra: Record<string, string> = {}) => { res.writeHead(303, { Location: to, ...COMMON, ...extra }).end(); };
   const cookie = (value: string, age: number) => ({ 'Set-Cookie': `${COOKIE}=${value}; Path=/share; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax` });
 
-  async function login(req: IncomingMessage, res: ServerResponse, s: { salt: string; hash: string }): Promise<void> {
+  const json = (res: ServerResponse, code: number, body: object, extra: Record<string, string> = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...COMMON, ...extra }).end(JSON.stringify(body)); };
+
+  /** app: 게임 안에서 물었다. 화면 대신 json으로 답하고 표를 길게 준다. 틀린 횟수는 웹과 함께 센다 */
+  async function login(req: IncomingMessage, res: ServerResponse, s: { salt: string; hash: string }, app = false): Promise<void> {
     const ip = who(req);
-    if (resting(ip) || waiting >= QUEUE_MAX) { req.resume(); html(res, 429, gate('여러 번 틀려서 잠깐 쉬는 중이에요. 10분 뒤에 다시 해 주세요.'), { 'Retry-After': '600' }); return; }
+    const no = (code: number, why: string, extra: Record<string, string> = {}) => { if (app) json(res, code, { error: why }, extra); else html(res, code, gate(why), extra); };
+    if (resting(ip) || waiting >= QUEUE_MAX) { req.resume(); no(429, '여러 번 틀려서 잠깐 쉬는 중이에요. 10분 뒤에 다시 해 주세요.', { 'Retry-After': '600' }); return; }
     const parts: Buffer[] = []; let size = 0;
     for await (const c of req) {
       size += (c as Buffer).length;
-      if (size > BODY_MAX) { html(res, 413, gate('비밀번호가 너무 길어요.'), { Connection: 'close' }); return; }
+      if (size > BODY_MAX) { no(413, '비밀번호가 너무 길어요.', { Connection: 'close' }); return; }
       parts.push(c as Buffer);
     }
     const password = (new URLSearchParams(Buffer.concat(parts).toString('utf8')).get('password') ?? '').trim();
     miss(ip); // 먼저 세어 둔다. 확인을 기다리는 사이 한꺼번에 던지는 것도 세어야 한다
-    if (!password || !(await check(password, s))) { html(res, 401, gate('비밀번호가 맞지 않아요. 한/영 키를 확인해 주세요.')); return; }
+    if (!password || !(await check(password, s))) { no(401, '비밀번호가 맞지 않아요. 한/영 키를 확인해 주세요.'); return; }
     misses.delete(ip);
-    const until = String(now() + STAY_MS);
+    const until = String(now() + (app ? APP_STAY_MS : STAY_MS));
+    if (app) { json(res, 200, { ticket: `${until}.${sign(until, s.hash)}` }); return; }
     go(res, '/share/', cookie(`${until}.${sign(until, s.hash)}`, STAY_MS / 1000));
   }
 
@@ -120,14 +134,22 @@ export function createShare(dir: string, now: () => number = Date.now) {
     const get = req.method === 'GET' || req.method === 'HEAD';
 
     if (path === '/share') { res.writeHead(301, { Location: '/share/', ...COMMON }).end(); return true; }
-    if (req.method === 'POST' && path === '/share/login') {
-      login(req, res, s).catch((e) => { console.error('[피자 창고]', e); if (!res.headersSent) res.writeHead(500, COMMON); res.end(); });
+    if (req.method === 'POST' && (path === '/share/login' || path === '/share/api/login')) {
+      login(req, res, s, path === '/share/api/login').catch((e) => { console.error('[피자 창고]', e); if (!res.headersSent) res.writeHead(500, COMMON); res.end(); });
       return true;
     }
     if (req.method === 'POST' && path === '/share/logout') { req.resume(); go(res, '/share/', cookie('', 0)); return true; }
     if (!get) { res.writeHead(405, COMMON).end(); return true; }
 
     const ok = allowed(req, s.hash);
+    const api = /^\/share\/api\/(latest|get)\/([a-z0-9][a-z0-9-]{0,63})$/.exec(path);
+    if (api) {
+      const g = games().find((x) => x.id === api[2] && /^[0-9a-f]{64}$/.test(x.sha256 ?? ''));
+      if (api[1] === 'latest') { if (g) json(res, 200, { version: g.version, size: statSync(join(dir, 'files', g.file)).size, sha256: g.sha256! }); else json(res, 404, { error: '없는 게임입니다' }); return true; }
+      if (!ok) { json(res, 401, { error: '비밀번호가 필요해요.' }); return true; }
+      if (!g) { json(res, 404, { error: '없는 게임입니다' }); return true; }
+      send(req, res, g); return true;
+    }
     if (path === '/share/') {
       html(res, 200, ok ? listPage(games().map((g) => ({ ...g, size: statSync(join(dir, 'files', g.file)).size }))) : gate());
       return true;
@@ -137,17 +159,21 @@ export function createShare(dir: string, now: () => number = Date.now) {
     // 목록에 적힌 이름과 똑같을 때만 준다. 주소를 경로로 쓰지 않으므로 폴더 밖으로 나갈 길이 없다.
     const g = games().find((x) => path === `/share/files/${x.file}`);
     if (!g) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...COMMON }).end('없는 파일입니다'); return true; }
+    send(req, res, g);
+    return true;
+  };
+
+  function send(req: IncomingMessage, res: ServerResponse, g: ShareGame): void {
     const file = join(dir, 'files', g.file);
     res.writeHead(200, {
       'Content-Type': 'application/zip', 'Content-Length': String(statSync(file).size),
       'Content-Disposition': `attachment; filename="${g.file}"; filename*=UTF-8''${encodeURIComponent(g.download)}`, ...COMMON,
     });
-    if (req.method === 'HEAD') { res.end(); return true; }
+    if (req.method === 'HEAD') { res.end(); return; }
     const stream = createReadStream(file);
     stream.on('error', () => res.destroy()); res.on('close', () => stream.destroy());
     stream.pipe(res);
-    return true;
-  };
+  }
 }
 
 /** no-store가 핵심이다. 앞단(Cloudflare)은 .zip을 알아서 캐시하는데, 그러면 비밀번호 없이도 받아진다. */
