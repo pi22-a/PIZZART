@@ -12,6 +12,7 @@ export default defineConfig({
       // 포토 퍼즐 여럿이 하기
       '/puzzle-ws': { target: GAME_SERVER, ws: true },
       '/puzzle-img': { target: GAME_SERVER.replace(/^ws/, 'http') },
+      '/puzzle-search': { target: GAME_SERVER.replace(/^ws/, 'http') },
       '/share': { target: GAME_SERVER.replace(/^ws/, 'http') },
     },
     /**

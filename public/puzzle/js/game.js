@@ -34,11 +34,13 @@
     inviteCode: $('#invite-code'), inviteClose: $('#invite-close'),
     queue: $('#queue'), queueList: $('#queue-list'), queueNote: $('#queue-note'),
     qpos: $('#qpos'), btnNext: $('#btn-next'), btnWinNext: $('#btn-win-next'),
+    findForm: $('#find-form'), find: $('#find'), findGo: $('#find-go'), found: $('#found'), foundList: $('#found-list'),
+    foundStatus: $('#found-status'), foundMore: $('#found-more'), winCredit: $('#win-credit'),
   };
 
   const QUEUE_MAX = 20;
   // 이어서 맞출 사진 목록. 하나 끝나면 다음 사진으로. 지금 고른 사진 = queue[qi] (source에도 들어 있다)
-  let queue = [];        // { img, url, shareable }
+  let queue = [];        // { img, url, shareable, credit? } — credit: 사진 찾기로 넣은 사진의 찍은 사람
   let qi = -1;
   let source = null;     // HTMLImageElement 또는 canvas
   let sourceURL = null;
@@ -237,13 +239,13 @@
 
   // ───────── 사진 목록 ─────────
   // 새 사진은 목록 끝에 붙는다. 처음 넣은 사진이면 바로 고른다.
-  function addToQueue(img, url, shareable = true) {
+  function addToQueue(img, url, shareable = true, credit = null) {
     if (queue.length >= QUEUE_MAX) {
       if (url.startsWith('blob:')) URL.revokeObjectURL(url);
       setError(`사진은 ${QUEUE_MAX}장까지 넣을 수 있어요.`);
       return false;
     }
-    queue.push({ img, url, shareable });
+    queue.push({ img, url, shareable, credit });
     setError('');
     selectQueue(qi < 0 ? queue.length - 1 : qi);
     return true;
@@ -293,9 +295,136 @@
       ui.queueList.appendChild(add);
     }
     const rest = queue.length - qi - 1;
+    const cr = queue[qi] && queue[qi].credit;
     ui.queueNote.textContent = queue.length < 2
       ? '＋로 사진을 더 넣으면, 하나 끝날 때마다 다음 사진으로 이어져요'
       : (rest > 0 ? `${qi + 1}번부터 시작해서 ${rest}장 더 이어서 맞춰요` : `${qi + 1}번(마지막) 사진 하나만 맞춰요 · 앞 사진을 누르면 거기부터`);
+    if (cr) ui.queueNote.insertAdjacentHTML('beforeend', ` · ${creditHTML(cr)}`);
+  }
+
+  // ───────── 단어로 사진 찾기 ─────────
+  // 서버(/puzzle-search)가 사진 사이트에서 찾아 준다. 3장씩 보여 주고 "다른 사진"이면 다음 3장.
+  const SITES = {
+    pexels: { name: 'Pexels', url: 'https://www.pexels.com' },
+    unsplash: { name: 'Unsplash', url: 'https://unsplash.com/?utm_source=pizzagame_photo_puzzle&utm_medium=referral' },
+  };
+  const find = { q: '', page: 0, more: false, list: [], at: 0, source: 'pexels', busy: false, token: 0 };
+  const siteOf = (k) => SITES[k] || SITES.pexels;
+  function creditHTML(c) {
+    const site = siteOf(c.site);
+    return `사진 <a href="${esc(c.byUrl)}" target="_blank" rel="noopener">${esc(c.by)}</a> · <a href="${esc(site.url)}" target="_blank" rel="noopener">${site.name}</a>`;
+  }
+
+  async function findStatus() {
+    if (!/^https?:$/.test(location.protocol)) return;
+    try {
+      const r = await fetch('/puzzle-search/status');
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j && j.on) { ui.findForm.hidden = false; if (j.source) find.source = j.source; }
+    } catch { /* 서버가 없으면 검색 칸을 안 보인다 */ }
+  }
+
+  async function fetchFindPage() {
+    const token = find.token;
+    const r = await fetch(`/puzzle-search?q=${encodeURIComponent(find.q)}&page=${find.page + 1}`);
+    if (token !== find.token) return;
+    if (!r.ok) throw new Error(r.status === 429 ? 'slow' : 'fail');
+    const j = await r.json();
+    if (token !== find.token) return;
+    find.page = j.page; find.more = !!j.more; if (j.source) find.source = j.source;
+    const seen = new Set(find.list.map((p) => p.id));
+    find.list.push(...(j.photos || []).filter((p) => !seen.has(p.id)));
+  }
+
+  function startFind(q) {
+    q = String(q || '').trim().slice(0, 40);
+    if (!q) { ui.find.focus(); return; }
+    find.token++;
+    Object.assign(find, { q, page: 0, more: false, list: [], at: 0, busy: false });
+    showFound();
+  }
+
+  async function showFound() {
+    if (find.busy || !find.q) return;
+    const token = find.token;
+    find.busy = true;
+    ui.findGo.disabled = ui.foundMore.disabled = true;
+    ui.found.hidden = false;
+    ui.foundStatus.textContent = '찾는 중…';
+    if (!find.list.length) renderFound([null, null, null]);
+    try {
+      if (find.at + 3 > find.list.length && (find.more || find.page === 0)) await fetchFindPage();
+      if (find.at >= find.list.length && !find.more) find.at = 0;
+      if (token !== find.token) return;
+      if (!find.list.length) {
+        renderFound([]);
+        ui.foundStatus.textContent = `"${find.q}" 사진을 찾지 못했어요. 다른 단어로 해 보세요`;
+        ui.foundMore.hidden = true;
+        return;
+      }
+      // 끝까지 보면 처음으로 돌아가며 늘 3장(모자라면 앞에서 채운다)
+      const n = find.list.length;
+      find.at %= n;
+      renderFound(Array.from({ length: Math.min(3, n) }, (_, i) => find.list[(find.at + i) % n]));
+      find.at += 3;
+      ui.foundMore.hidden = find.list.length <= 3 && !find.more;
+      const site = siteOf(find.source);
+      ui.foundStatus.innerHTML = `누르면 목록에 넣어요 · 사진 제공 <a href="${esc(site.url)}" target="_blank" rel="noopener">${site.name}</a>`;
+    } catch (e) {
+      if (token !== find.token) return;
+      if (!find.list.length) renderFound([]);
+      ui.foundStatus.textContent = e.message === 'slow' ? '너무 자주 찾았어요. 잠시 후 다시 해 주세요' : '사진을 찾지 못했어요. 잠시 후 다시 해 주세요';
+    } finally {
+      if (token === find.token) { find.busy = false; ui.findGo.disabled = ui.foundMore.disabled = false; }
+    }
+  }
+
+  function renderFound(list) {
+    ui.foundList.innerHTML = '';
+    for (const p of list) {
+      const card = document.createElement('div');
+      card.className = 'fcard' + (p ? '' : ' skel');
+      if (!p) { card.innerHTML = '<img alt=""><span class="fby">&nbsp;</span>'; ui.foundList.appendChild(card); continue; }
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', `${p.alt || '사진'} — 목록에 넣기`);
+      const added = queue.some((it) => it.credit && it.credit.id === p.id);
+      if (added) card.classList.add('added');
+      card.innerHTML = `<img alt="${esc(p.alt)}" src="${esc(p.thumb)}" loading="lazy"><span class="fadd">${added ? '✓ 넣음' : '＋ 넣기'}</span>` +
+        `<span class="fby">📷 <a href="${esc(p.byUrl)}" target="_blank" rel="noopener">${esc(p.by)}</a></span>`;
+      card.querySelector('img').onerror = (e) => { e.target.alt = ''; };
+      const go = (e) => { if (e.target.closest('a')) return; addFound(p, card); };
+      card.addEventListener('click', go);
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } });
+      ui.foundList.appendChild(card);
+    }
+  }
+
+  function addFound(p, card) {
+    const have = queue.findIndex((it) => it.credit && it.credit.id === p.id);
+    if (have >= 0) { selectQueue(have); return; }
+    if (card.classList.contains('loading')) return;
+    const badge = card.querySelector('.fadd');
+    card.classList.add('loading');
+    badge.textContent = '불러오는 중…';
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; // 두 사이트 모두 허락 → 친구들에게도 보낼 수 있다
+    img.decoding = 'async';
+    img.onload = () => {
+      card.classList.remove('loading');
+      const credit = { id: p.id, by: p.by, byUrl: p.byUrl, link: p.link, site: find.source };
+      if (!img.naturalWidth || !addToQueue(img, p.image, true, credit)) { badge.textContent = '＋ 넣기'; return; }
+      card.classList.add('added');
+      badge.textContent = '✓ 넣음';
+      if (find.source === 'unsplash') fetch(`/puzzle-search/pick?id=${encodeURIComponent(p.id)}`).catch(() => {});
+    };
+    img.onerror = () => {
+      card.classList.remove('loading');
+      badge.textContent = '＋ 넣기';
+      setError('이 사진을 불러오지 못했어요. 다른 사진을 골라 주세요.');
+    };
+    img.src = p.image;
   }
 
   // 지금 판 다음에 맞출 사진이 있나 (같이 하기에선 방장만 넘길 수 있다)
@@ -1200,6 +1329,9 @@
     fitAll();
     ui.btnAgain.hidden = !!net;
     updateWinNext();
+    const cr = (!net || (net.first && net.first.host)) && queue[qi] && queue[qi].credit;
+    ui.winCredit.hidden = !cr;
+    if (cr) ui.winCredit.innerHTML = creditHTML(cr);
     renderQueuePos();
     if (net) {
       const names = net.players.map((p) => esc(p.name)).join(', ');
@@ -1760,7 +1892,7 @@
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
     if (item) { loadFile(item.getAsFile()); return; }
     // 주소를 복사해 와서 붙여넣으면 바로 불러온다(주소 칸에 붙여넣는 중이면 칸이 알아서 받는다)
-    if (document.activeElement === ui.url || document.activeElement === ui.count) return;
+    if (document.activeElement === ui.url || document.activeElement === ui.count || document.activeElement === ui.find) return;
     const text = (e.clipboardData?.getData('text') || '').trim();
     if (/^https?:\/\/\S+$/i.test(text)) { e.preventDefault(); ui.url.value = text; loadURL(text); }
   });
@@ -1768,6 +1900,8 @@
   // 주소 칸에 붙여넣으면 버튼 누를 필요 없이 바로
   ui.url.addEventListener('paste', () => setTimeout(() => { if (/^https?:\/\/\S+$/i.test(ui.url.value.trim())) loadURL(ui.url.value); }, 0));
   ui.sample.addEventListener('click', makeSample);
+  ui.findForm.addEventListener('submit', (e) => { e.preventDefault(); startFind(ui.find.value); });
+  ui.foundMore.addEventListener('click', showFound);
   ui.count.addEventListener('input', updateGridInfo);
   ui.count.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ui.start.disabled) startGame(); });
   ui.start.addEventListener('click', startGame);
@@ -1865,6 +1999,7 @@
   leatherTile().toBlob((b) => { if (b) document.documentElement.style.setProperty('--leather', `url(${URL.createObjectURL(b)})`); }, 'image/png');
   buildPresets();
   updateGridInfo();
+  findStatus();
   renderSound();
   // 초대 링크로 들어왔으면 이름부터 받는다
   {

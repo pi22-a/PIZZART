@@ -28,6 +28,8 @@
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1.2-1.2"/></symbol>
       <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h13M12 6l6 6-6 6"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 00-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0014.5 4.5L20 16M20 20v-4h-4"/></symbol>
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></symbol>
     </defs>
   </svg>
@@ -66,6 +68,18 @@
         <button id="url-load" class="url-btn" type="submit">불러오기</button>
       </form>
       <p id="url-status" class="url-status" hidden></p>
+      <!-- 단어로 사진 찾기: 서버에 사진 사이트 키가 있을 때만 보인다 -->
+      <form id="find-form" class="url-row find-row" autocomplete="off" hidden>
+        <input id="find" type="search" maxlength="40" enterkeyhint="search" placeholder="또는 단어로 사진 찾기 (예: 바다, 고양이, 벚꽃)" aria-label="사진 찾을 단어">
+        <button id="find-go" class="url-btn" type="submit"><svg><use href="#i-search"/></svg>찾기</button>
+      </form>
+      <div id="found" class="found" hidden>
+        <div id="found-list" class="found-list"></div>
+        <div class="found-foot">
+          <span id="found-status" class="found-status"></span>
+          <button id="found-more" class="found-more" type="button"><svg><use href="#i-refresh"/></svg>다른 사진</button>
+        </div>
+      </div>
       <p id="error" class="error" hidden></p>
       <button id="sample" class="link" type="button">사진이 없으면 샘플 그림으로 해보기</button>
 
@@ -164,6 +178,7 @@
         <div class="win-badge">🎉</div>
         <h2>완성!</h2>
         <p id="win-stats"></p>
+        <p id="win-credit" class="win-credit" hidden></p>
         <div class="win-actions">
           <button id="btn-win-next" class="cta" type="button" hidden>다음 퍼즐</button>
           <button id="btn-again" class="cta" type="button">다시 하기</button>

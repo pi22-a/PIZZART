@@ -110,6 +110,45 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 .url-btn:hover { background: var(--cocoa-dark); }
 .url-btn:disabled { opacity: .5; cursor: wait; }
 .url-status { margin: -4px 0 0; font-size: 13px; color: var(--ink-2); }
+/* 단어로 사진 찾기 */
+.find-row .url-btn { display: inline-flex; align-items: center; gap: 4px; }
+.find-row .url-btn svg { width: 17px; height: 17px; }
+#find {
+  flex: 1; min-width: 0; padding: 11px 14px; font: inherit; font-size: 14px; color: var(--ink);
+  background: var(--paper); border: 2px solid var(--line); border-radius: 12px;
+}
+#find:focus { outline: none; border-color: var(--cocoa); }
+#find::placeholder { color: #a8977f; }
+.found { display: flex; flex-direction: column; gap: 6px; }
+.found-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fcard {
+  position: relative; display: flex; flex-direction: column; padding: 0; border: 0; border-radius: 12px; overflow: hidden;
+  background: #e9dfcf; box-shadow: inset 0 0 0 2px var(--line); text-align: left;
+}
+.fcard img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #e9dfcf; }
+.fcard .fby { padding: 4px 7px 5px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--paper-2); }
+.fcard .fby a { color: inherit; }
+.fcard:hover { box-shadow: 0 0 0 3px var(--accent-2); }
+.fcard.added { box-shadow: 0 0 0 3px var(--good); }
+.fcard .fadd {
+  position: absolute; right: 6px; top: 6px; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  color: #fff; background: rgba(30,22,15,.72);
+}
+.fcard.added .fadd { background: var(--good); }
+.fcard.skel img { visibility: hidden; }
+.found-foot { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.found-status { font-size: 12.5px; color: var(--ink-2); }
+.found-status a { color: inherit; }
+.found-more {
+  display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; border: 2px solid var(--line);
+  background: var(--paper); font-size: 13px; font-weight: 700; color: var(--cocoa-dark); white-space: nowrap;
+}
+.found-more:hover { border-color: var(--cocoa); }
+.found-more svg { width: 16px; height: 16px; }
+.found-more:disabled { opacity: .5; cursor: wait; }
+.win-credit { font-size: 12.5px !important; }
+.win-credit a { color: inherit; }
+.queue-note a { color: inherit; }
 
 .error { margin: 0; color: #d8443a; font-size: 14px; font-weight: 600; }
 .link { background: none; border: 0; padding: 4px; color: var(--cocoa); text-decoration: underline; text-underline-offset: 3px; align-self: center; font-size: 14px; font-weight: 600; }
@@ -396,6 +435,8 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 }
 .players .pl-count { display: none; }
 @media (max-width: 520px) {
+  .fcard .fadd { right: 4px; top: 4px; padding: 2px 6px; font-size: 11px; }
+  .found-list { gap: 6px; }
   .bar:has(#btn-invite:not([hidden])) .qpos { display: none; } /* 같이 하기 폰: 자리가 모자라 몇 번째인지는 뺀다 */
   #progress .pf { display: none; }
   /* 여럿이 하기일 때 폰 화면: 얼굴 대신 인원수, 시계는 숨김(끝나면 결과에 나온다) */
