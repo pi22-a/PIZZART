@@ -300,6 +300,39 @@ describe('접속(PuzzleHub)', () => {
     expect(hub.rooms.size).toBe(0);
   });
 
+  it('다음 퍼즐: 끝난 방에서 방장만, 같은 방 코드로 새 판을 깔고 모두에게 다시 welcome', () => {
+    const hub = new PuzzleHub({}, () => t, () => 0);
+    const a = new FakeSocket(), b = new FakeSocket();
+    hub.connect(a); hub.connect(b);
+    a.msg({ ...createMsg('host-0001'), left: 2 });
+    b.msg({ t: 'join', room: 'AAAAA', pid: 'guest-0001', name: '친구' });
+    const w1 = b.lastOf('welcome')!;
+    expect([w1.host, w1.round, w1.left]).toEqual(['host-0001', 1, 2]);
+    const IMG2 = 'data:image/jpeg;base64,/9j/4BBQSkZJRg==';
+    const nextMsg = { t: 'next', image: IMG2, cfg: { ...CFG, seed: 2 }, pos: edgeGids().map((g) => spread(g)), left: 1 };
+    a.msg(nextMsg); // 아직 안 끝났다 → 무시
+    expect(hub.rooms.get('AAAAA')!.round).toBe(1);
+    hub.rooms.get('AAAAA')!.phase = 'done';
+    b.msg(nextMsg); // 방장이 아니다 → 무시
+    expect(hub.rooms.get('AAAAA')!.round).toBe(1);
+    a.out = []; b.out = [];
+    a.msg(nextMsg);
+    const R = hub.rooms.get('AAAAA')!;
+    expect([R.round, R.left, R.phase, R.cfg.seed, R.image]).toEqual([2, 1, 'edge', 2, IMG2]);
+    for (const s of [a, b]) {
+      const w = s.lastOf('welcome')!;
+      expect([w.round, w.image, (w.players as unknown[]).length]).toEqual([2, IMG2, 2]);
+    }
+    // 새 판에서도 움직임이 서로에게 가고, 다시 맞춰 달라고(sync) 하면 지금 상태를 준다
+    b.msg({ t: 'grab', gid: 0 });
+    b.msg({ t: 'move', gid: 0, x: 5, y: 6 });
+    expect(a.lastOf('moved')).toEqual({ t: 'moved', gid: 0, x: 5, y: 6, by: 'guest-0001' });
+    b.out = [];
+    b.msg({ t: 'sync' });
+    expect(b.lastOf('welcome')!.round).toBe(2);
+    expect(hub.stats()).toEqual({ rooms: 1, players: 2 });
+  });
+
   it('방 개수 상한', () => {
     let k = 0;
     const hub = new PuzzleHub({ maxRooms: 1 }, () => t, () => (k++ % 32));

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>포토 퍼즐</title>
-  <link rel="stylesheet" href="style.css?v=0.8.0">
+  <link rel="stylesheet" href="style.css?v=0.9.0">
 </head>
 <body>
   <!-- 아이콘 모음 -->
@@ -26,6 +26,11 @@
       <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M10 5V4a2 2 0 014 0v1h4a1 1 0 011 1v4h-1a2 2 0 000 4h1v4a1 1 0 01-1 1h-4v-1a2 2 0 00-4 0v1H6a1 1 0 01-1-1v-4h1a2 2 0 000-4H5V6a1 1 0 011-1z"/></symbol>
       <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1.2-1.2"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h13M12 6l6 6-6 6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 00-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0014.5 4.5L20 16M20 20v-4h-4"/></symbol>
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></symbol>
     </defs>
   </svg>
@@ -46,19 +51,37 @@
         <span class="step-title">사진 고르기</span>
       </div>
       <label id="drop" class="drop" tabindex="0">
-        <input id="file" type="file" accept="image/*" hidden>
+        <input id="file" type="file" accept="image/*" multiple hidden>
         <div class="drop-empty">
           <span class="drop-icon"><svg><use href="#i-upload"/></svg></span>
           <strong>사진을 끌어다 놓거나 눌러서 선택</strong>
+          <span>여러 장 고르면 하나 끝날 때마다 다음 사진으로 이어져요</span>
           <span>붙여넣기(Ctrl+V)도 돼요 · 고른 사진은 이 기기 밖으로 나가지 않아요</span>
         </div>
         <img id="preview" alt="선택한 사진" hidden>
       </label>
+      <div id="queue" class="queue" hidden>
+        <div id="queue-list" class="queue-list"></div>
+        <p id="queue-note" class="queue-note"></p>
+      </div>
       <form id="url-form" class="url-row" autocomplete="off">
         <input id="url" type="url" inputmode="url" placeholder="또는 인터넷 사진 주소 붙여넣기 (https://…)" aria-label="사진 주소">
         <button id="url-load" class="url-btn" type="submit">불러오기</button>
       </form>
       <p id="url-status" class="url-status" hidden></p>
+      <!-- 단어로 사진 찾기: 서버에 사진 사이트 키가 있을 때만 보인다 -->
+      <form id="find-form" class="url-row find-row" autocomplete="off" hidden>
+        <input id="find" type="search" maxlength="40" enterkeyhint="search" placeholder="또는 단어로 사진 찾기 (예: 바다, 고양이, 벚꽃)" aria-label="사진 찾을 단어">
+        <button id="find-dice" class="dice-btn" type="button" title="아무 단어나 추천받기" aria-label="단어 추천받기"><svg><use href="#i-dice"/></svg></button>
+        <button id="find-go" class="url-btn" type="submit"><svg><use href="#i-search"/></svg>찾기</button>
+      </form>
+      <div id="found" class="found" hidden>
+        <div id="found-list" class="found-list"></div>
+        <div class="found-foot">
+          <span id="found-status" class="found-status"></span>
+          <button id="found-more" class="found-more" type="button"><svg><use href="#i-refresh"/></svg>다른 사진</button>
+        </div>
+      </div>
       <p id="error" class="error" hidden></p>
       <button id="sample" class="link" type="button">사진이 없으면 샘플 그림으로 해보기</button>
 
@@ -104,6 +127,7 @@
       <div class="bar-left">
         <button id="btn-back" class="bbtn" type="button" title="처음으로" aria-label="처음으로"><svg><use href="#i-back"/></svg></button>
         <span class="bar-brand"><svg><use href="#i-puzzle"/></svg>포토 퍼즐</span>
+        <span id="qpos" class="qpos" title="이어서 맞출 사진 중 몇 번째" hidden></span>
         <div id="players" class="players" hidden></div>
       </div>
 
@@ -116,6 +140,9 @@
         </button>
         <button id="btn-shuffle" class="bbtn wide" type="button" title="낱개 조각을 다시 늘어놓기">
           <svg><use href="#i-shuffle"/></svg><span class="lbl">정리</span>
+        </button>
+        <button id="btn-next" class="bbtn wide next" type="button" title="다음 사진으로 퍼즐 시작" hidden>
+          <svg><use href="#i-next"/></svg><span class="lbl">다음 퍼즐</span>
         </button>
         <button id="btn-invite" class="bbtn wide invite" type="button" title="친구 부르기" hidden>
           <svg><use href="#i-link"/></svg><span class="lbl">초대</span>
@@ -153,7 +180,9 @@
         <div class="win-badge">🎉</div>
         <h2>완성!</h2>
         <p id="win-stats"></p>
+        <p id="win-credit" class="win-credit" hidden></p>
         <div class="win-actions">
+          <button id="btn-win-next" class="cta" type="button" hidden>다음 퍼즐</button>
           <button id="btn-again" class="cta" type="button">다시 하기</button>
           <button id="btn-new" class="ghost" type="button">다른 사진</button>
         </div>
@@ -183,6 +212,7 @@
           <li><b>붙이기</b> 맞는 짝을 맞는 방향으로 갖다 대면 "딸깍" 하고 붙어요. 아무 데나 놓으면 안 붙어요.</li>
           <li><b>원본 그림</b> 버튼에 마우스를 올리면 잠깐, 누르면 계속 보여요. 그림 위에 조각을 올려 놓고 맞춰도 돼요.</li>
           <li><b>화면</b> 퍼즐판은 늘 화면 가운데에 놓여요. <b>확대</b> 마우스 휠 또는 두 손가락 · 확대했을 땐 빈 곳을 끌어 이동 · 끝까지 줄이면 다시 가운데</li>
+          <li><b>여러 장</b> 시작 화면에서 사진을 여러 장 넣으면, 하나 끝날 때마다 <b>다음 퍼즐</b>로 이어져요. 같이 하기에선 방장이 넘겨요.</li>
           <li><b>정리</b> 낱개 조각을 테이블 가장자리에 다시 줄 맞춰 놓아요.</li>
         </ul>
         <button id="btn-help-close" class="cta" type="button">알겠어요</button>
@@ -192,7 +222,7 @@
 
   <canvas id="confetti" hidden></canvas>
 
-  <script src="js/jigsaw.js?v=0.8.0"></script>
-  <script src="js/game.js?v=0.8.0"></script>
+  <script src="js/jigsaw.js?v=0.9.0"></script>
+  <script src="js/game.js?v=0.9.0"></script>
 </body>
 </html>
