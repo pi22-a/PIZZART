@@ -30,6 +30,7 @@ body { margin:0; min-height:100dvh; background:var(--bg); color:var(--fg); font-
 .vault-sub { margin:6px 0 0; opacity:.78; font-size:15px; }
 .vault-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap:20px; }
 .dl-card { background:var(--panel); border:2px solid var(--line); border-radius:26px; padding:24px; display:flex; flex-direction:column; gap:14px; }
+.dl-thumb { display:block; width:calc(100% + 48px); max-width:none; height:auto; aspect-ratio:16/9; object-fit:cover; margin:-24px -24px 2px; border-radius:24px 24px 0 0; border-bottom:2px solid var(--line); }
 .dl-name { margin:0; font-size:24px; font-weight:900; letter-spacing:.02em; }
 .dl-desc { margin:0; opacity:.88; font-size:15px; flex:1; }
 .dl-meta { display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 4px; padding:0; list-style:none; }
@@ -38,7 +39,7 @@ body { margin:0; min-height:100dvh; background:var(--bg); color:var(--fg); font-
 .howto h2 { margin:0 0 10px; font-size:16px; font-weight:800; color:var(--crust); }
 .howto ol { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:4px; font-size:14px; }
 .empty { margin:0; padding:30px; text-align:center; opacity:.78; }
-@media (max-width:480px) { .gate-card { padding:26px 20px; } .vault { padding:28px 16px 36px; gap:20px; } .dl-card { padding:20px; } }
+@media (max-width:480px) { .gate-card { padding:26px 20px; } .vault { padding:28px 16px 36px; gap:20px; } .dl-card { padding:20px; } .dl-thumb { width:calc(100% + 40px); margin:-20px -20px 2px; } }
 `;
 
 const page = (body: string) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>피자 창고</title><link rel="icon" href="/icons/icon-192.png"><style>${CSS}</style></head><body>${body}</body></html>`;
@@ -53,7 +54,7 @@ ${email ? `<p class="gate-ask">비밀번호를 모르시나요? 게임을 받아
 }
 
 export function listPage(games: (ShareGame & { size: number })[]): string {
-  const cards = games.map((g) => `<article class="dl-card"><h2 class="dl-name">${esc(g.name)}</h2><p class="dl-desc">${esc(g.desc)}</p>
+  const cards = games.map((g) => `<article class="dl-card">${g.thumb ? `<img class="dl-thumb" src="/share/thumbs/${esc(g.thumb)}" width="1280" height="720" alt="${esc(g.name)} 게임 화면">` : ''}<h2 class="dl-name">${esc(g.name)}</h2><p class="dl-desc">${esc(g.desc)}</p>
 <ul class="dl-meta"><li>${esc(g.players)}</li><li>v${esc(g.version)}</li><li>${esc(g.date)}</li><li>${mb(g.size)}</li></ul>
 <a class="btn btn-primary" href="/share/files/${esc(g.file)}" download aria-label="${esc(g.name)} 내려받기">내려받기</a></article>`).join('');
   return page(`<main class="vault"><header class="vault-head"><div><h1 class="vault-title">피자 창고</h1><p class="vault-sub">컴퓨터(윈도우)에서 압축을 풀고 바로 실행하는 게임들이에요.</p></div><form method="post" action="/share/logout"><button class="btn btn-ghost" type="submit">나가기</button></form></header>

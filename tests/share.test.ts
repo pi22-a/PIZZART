@@ -17,9 +17,9 @@ const login = (password: string, ip = '1.1.1.1') => call('/share/login', { metho
 const ticket = async () => (await login('open-sesame')).headers.get('set-cookie')!.split(';')[0]!;
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'pizza-share-')); mkdirSync(join(dir, 'files'));
-  const g = { id: 'a', name: '<b>게임</b>', desc: '설명', players: '2~4명', version: '0.2', date: '2026-12-28', file: 'a-1.zip', download: '게임.zip', sha256: 'c'.repeat(64) };
-  writeFileSync(join(dir, 'files', 'a-1.zip'), 'ZIPDATA'); writeFileSync(join(dir, 'files', 'hidden.zip'), 'HIDDEN');
+  dir = mkdtempSync(join(tmpdir(), 'pizza-share-')); mkdirSync(join(dir, 'files')); mkdirSync(join(dir, 'thumbs'));
+  const g = { id: 'a', name: '<b>게임</b>', desc: '설명', players: '2~4명', version: '0.2', date: '2026-12-28', file: 'a-1.zip', download: '게임.zip', sha256: 'c'.repeat(64), thumb: 'a-1.jpg' };
+  writeFileSync(join(dir, 'files', 'a-1.zip'), 'ZIPDATA'); writeFileSync(join(dir, 'files', 'hidden.zip'), 'HIDDEN'); writeFileSync(join(dir, 'thumbs', 'a-1.jpg'), 'JPGDATA'); writeFileSync(join(dir, 'thumbs', 'hidden.jpg'), 'HIDDEN');
   writeFileSync(join(dir, 'games.json'), JSON.stringify([g, { ...g, id: 'b', file: '../password.json' }, { ...g, id: 'c', file: 'gone.zip' }]));
   setPassword('open-sesame');
   const share = createShare(dir, () => clock);
@@ -32,6 +32,13 @@ afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); 
 describe('피자 창고', () => {
   it('다른 주소는 건드리지 않는다', async () => {
     for (const p of ['/', '/shared', '/puzzle/']) expect((await call(p)).status).toBe(418);
+  });
+  it('소개 그림도 비밀번호를 넣어야 보이고, 목록에 적힌 것만 나간다', async () => {
+    expect((await call('/share/thumbs/a-1.jpg')).status).toBe(303);
+    const cookie = await ticket(); const r = await call('/share/thumbs/a-1.jpg', { headers: { cookie } });
+    expect(r.status).toBe(200); expect(r.headers.get('content-type')).toBe('image/jpeg'); expect(r.headers.get('cache-control')).toContain('no-store'); expect(await r.text()).toBe('JPGDATA');
+    for (const p of ['hidden.jpg', 'undefined', '..%2fpassword.json']) expect((await call(`/share/thumbs/${p}`, { headers: { cookie } })).status).toBe(404);
+    expect(await (await call('/share/', { headers: { cookie } })).text()).toContain('src="/share/thumbs/a-1.jpg"');
   });
   it('비밀번호 없이는 목록도 파일도 안 준다', async () => {
     const page = await (await call('/share/')).text(); expect(page).toContain('비밀번호'); expect(page).not.toContain('a-1.zip');
