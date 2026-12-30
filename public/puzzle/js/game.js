@@ -35,7 +35,7 @@
     queue: $('#queue'), queueList: $('#queue-list'), queueNote: $('#queue-note'),
     qpos: $('#qpos'), btnNext: $('#btn-next'), btnWinNext: $('#btn-win-next'),
     findForm: $('#find-form'), find: $('#find'), findGo: $('#find-go'), found: $('#found'), foundList: $('#found-list'),
-    foundStatus: $('#found-status'), foundMore: $('#found-more'), winCredit: $('#win-credit'),
+    foundStatus: $('#found-status'), foundMore: $('#found-more'), winCredit: $('#win-credit'), findDice: $('#find-dice'),
   };
 
   const QUEUE_MAX = 20;
@@ -335,6 +335,28 @@
     find.page = j.page; find.more = !!j.more; if (j.source) find.source = j.source;
     const seen = new Set(find.list.map((p) => p.id));
     find.list.push(...(j.photos || []).filter((p) => !seen.has(p.id)));
+  }
+
+  // 주사위: 퍼즐로 맞추기 좋은(색이 다양하고 무늬가 있는) 단어 중 하나를 골라 바로 찾는다
+  const FIND_WORDS = [
+    '바다', '노을', '벚꽃', '해바라기', '튤립', '라벤더 밭', '단풍', '눈 덮인 산', '오로라', '은하수',
+    '등대', '열기구', '무지개', '폭포', '호수', '숲길', '사막', '야자수 해변', '산호초', '빙하',
+    '고양이', '강아지', '여우', '판다', '펭귄', '부엉이', '앵무새', '나비', '고래', '사슴',
+    '알프스', '산토리니', '베네치아', '교토', '파리 야경', '뉴욕', '제주도', '한옥', '경복궁', '성',
+    '기차', '자전거', '빈티지 자동차', '범선', '풍차', '정원', '온실', '카페', '서점', '시장',
+    '과일', '케이크', '마카롱', '피자', '초밥', '꽃다발', '도자기', '스테인드글라스', '모자이크', '색연필',
+    '크리스마스', '불꽃놀이', '랜턴', '가을 숲', '봄 들판', '눈 오는 마을', '비 오는 거리', '골목길', '항구', '수족관',
+  ];
+  const recentWords = [];
+  function randomWord() {
+    let w = '';
+    for (let i = 0; i < 20; i++) {
+      w = FIND_WORDS[Math.floor(Math.random() * FIND_WORDS.length)];
+      if (!recentWords.includes(w) && w !== find.q) break;
+    }
+    recentWords.push(w);
+    if (recentWords.length > 25) recentWords.shift();
+    return w;
   }
 
   function startFind(q) {
@@ -1902,6 +1924,12 @@
   ui.sample.addEventListener('click', makeSample);
   ui.findForm.addEventListener('submit', (e) => { e.preventDefault(); startFind(ui.find.value); });
   ui.foundMore.addEventListener('click', showFound);
+  ui.findDice.addEventListener('click', () => {
+    const w = randomWord();
+    ui.find.value = w;
+    ui.findDice.classList.remove('roll'); void ui.findDice.offsetWidth; ui.findDice.classList.add('roll');
+    startFind(w);
+  });
   ui.count.addEventListener('input', updateGridInfo);
   ui.count.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ui.start.disabled) startGame(); });
   ui.start.addEventListener('click', startGame);

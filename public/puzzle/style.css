@@ -113,6 +113,14 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.8px; color: var(--ink); }
 /* 단어로 사진 찾기 */
 .find-row .url-btn { display: inline-flex; align-items: center; gap: 4px; }
 .find-row .url-btn svg { width: 17px; height: 17px; }
+.dice-btn {
+  flex: none; width: 46px; border-radius: 12px; border: 2px solid var(--line); background: var(--paper-2);
+  display: grid; place-items: center; color: var(--cocoa);
+}
+.dice-btn:hover { border-color: var(--cocoa); }
+.dice-btn svg { width: 24px; height: 24px; }
+.dice-btn.roll svg { animation: roll .45s ease-out; }
+@keyframes roll { 0% { transform: rotate(0) scale(.8); } 60% { transform: rotate(250deg) scale(1.1); } 100% { transform: rotate(360deg) scale(1); } }
 #find {
   flex: 1; min-width: 0; padding: 11px 14px; font: inherit; font-size: 14px; color: var(--ink);
   background: var(--paper); border: 2px solid var(--line); border-radius: 12px;
