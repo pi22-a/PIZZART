@@ -46,7 +46,7 @@ export interface PuzzlePlayer { pid: string; name: string; color: string }
 export type PuzzleOut =
   | { t: 'welcome'; room: string; you: PuzzlePlayer; players: PuzzlePlayer[]; cfg: PuzzleConfig; image: string;
       pg: number[]; pos: GroupPos[]; held: Array<[number, string]>; phase: PuzzlePhase; releaseBy: string | null;
-      elapsed: number; moves: number }
+      elapsed: number; moves: number; host: string; round: number; left: number }
   | { t: 'players'; players: PuzzlePlayer[] }
   | { t: 'grabbed'; gid: number; by: string }
   | { t: 'denied'; gid: number }
@@ -92,6 +92,8 @@ export function checkImage(s: unknown): s is string {
   return !!head && /^[A-Za-z0-9+/]+={0,2}$/.test(s.slice(head[0].length));
 }
 
+const leftCount = (v: unknown): number => (int(v) ? Math.max(0, Math.min(50, v)) : 0);
+
 export function cleanName(v: unknown): string {
   const s = typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 12) : '';
   return s || '손님';
@@ -111,6 +113,12 @@ export class PuzzleRoom {
   /** 테두리 완성 전에 "전체 조각"으로 꺼내는 중인가 */
   early = false;
   moves = 0;
+  /** 방을 만든 사람. 이 사람만 다음 사진으로 넘길 수 있다(사진 목록은 방장 브라우저에만 있다). */
+  host = '';
+  /** 이 방에서 몇 번째 퍼즐인가(1부터) */
+  round = 1;
+  /** 방장 목록에 남은 사진 수(친구들에게 "다음 퍼즐이 있어요"를 보여 주려고) */
+  left = 0;
   readonly startedAt: number;
   endedAt = 0;
   lastActive: number;
@@ -187,7 +195,7 @@ export class PuzzleRoom {
     return {
       t: 'welcome', room: this.code, you, players: this.playerList(), cfg: this.cfg, image: this.image,
       pg: this.pg.slice(), pos, held: [...this.held.entries()], phase: this.phase, releaseBy: this.releaseBy,
-      elapsed: this.elapsed(), moves: this.moves,
+      elapsed: this.elapsed(), moves: this.moves, host: this.host, round: this.round, left: this.left,
     };
   }
 
@@ -485,7 +493,9 @@ export class PuzzleHub {
     });
     socket.on('message', (raw) => {
       const str = String(raw);
-      if (str.length > (c.room ? MSG_MAX : PUZZLE_IMAGE_MAX + 50_000)) return;
+      // 사진이 실리는 메시지(방 만들기, 끝난 방에서 방장의 다음 퍼즐)만 크게 받는다
+      const big = !c.room || (c.room.phase === 'done' && c.pid === c.room.host);
+      if (str.length > (big ? PUZZLE_IMAGE_MAX + 50_000 : MSG_MAX)) return;
       if (--c.budget < 0) return;
       let msg: Record<string, unknown>;
       try { msg = JSON.parse(str); } catch { return; }
@@ -497,6 +507,8 @@ export class PuzzleHub {
         return;
       }
       switch (msg.t) {
+        case 'sync': send(R.welcome(c.pid)); break;
+        case 'next': this.next(c, msg, send); break;
         case 'grab': R.grab(c.pid, msg.gid); break;
         case 'move': R.move(c.pid, msg.gid, msg.x, msg.y); break;
         case 'drop': R.drop(c.pid, msg.gid, msg.x, msg.y, msg.tol); break;
@@ -507,6 +519,27 @@ export class PuzzleHub {
         default:
       }
     });
+  }
+
+  /**
+   * 다 맞춘 방에서 방장이 다음 사진으로 넘긴다. 같은 방 코드에 새 판을 깔고, 있던 사람은 그대로 둔 채
+   * 모두에게 welcome을 다시 보낸다(round가 바뀐 걸 보고 각자 새 판을 만든다).
+   */
+  private next(c: PuzzleConn, msg: Record<string, unknown>, send: (m: object) => void): void {
+    const old = c.room;
+    if (!old || old.phase !== 'done' || c.pid !== old.host) return;
+    const cfg = checkConfig(msg.cfg);
+    if (!cfg || !checkImage(msg.image)) { send({ t: 'error', code: 'bad' }); return; }
+    const room = new PuzzleRoom(old.code, msg.image, cfg, this.emitFor(old.code), this.now);
+    if (!room.setInitial(msg.pos)) { send({ t: 'error', code: 'bad' }); return; }
+    room.host = old.host;
+    room.round = old.round + 1;
+    room.left = leftCount(msg.left);
+    for (const p of old.players.values()) room.players.set(p.pid, p);
+    this.rooms.set(old.code, room);
+    for (const k of this.conns) if (k.room === old) k.room = room;
+    const m = this.socks.get(old.code);
+    if (m) for (const [pid, s] of m) if (s.readyState === OPEN && room.players.has(pid)) s.send(JSON.stringify(room.welcome(pid)));
   }
 
   private enter(c: PuzzleConn, msg: Record<string, unknown>, send: (m: object) => void): void {
@@ -521,6 +554,8 @@ export class PuzzleHub {
       const code = this.newCode();
       room = new PuzzleRoom(code, msg.image, cfg, this.emitFor(code), this.now);
       if (!room.setInitial(msg.pos)) { send({ t: 'error', code: 'bad' }); return; }
+      room.host = pid;
+      room.left = leftCount(msg.left);
       this.rooms.set(code, room);
       this.socks.set(code, new Map());
     } else {

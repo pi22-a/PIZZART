@@ -32,8 +32,14 @@
     multiCancel: $('#multi-cancel'), players: $('#players'), btnInvite: $('#btn-invite'), cursors: $('#cursors'),
     netStatus: $('#net-status'), invite: $('#invite'), inviteLink: $('#invite-link'), inviteCopy: $('#invite-copy'),
     inviteCode: $('#invite-code'), inviteClose: $('#invite-close'),
+    queue: $('#queue'), queueList: $('#queue-list'), queueNote: $('#queue-note'),
+    qpos: $('#qpos'), btnNext: $('#btn-next'), btnWinNext: $('#btn-win-next'),
   };
 
+  const QUEUE_MAX = 20;
+  // 이어서 맞출 사진 목록. 하나 끝나면 다음 사진으로. 지금 고른 사진 = queue[qi] (source에도 들어 있다)
+  let queue = [];        // { img, url, shareable }
+  let qi = -1;
   let source = null;     // HTMLImageElement 또는 canvas
   let sourceURL = null;
   let g = null;          // 현재 게임 상태
@@ -118,26 +124,32 @@
   }
 
   let loadToken = 0;
+  // 여러 장이면 고른 순서대로 목록 끝에 붙인다
+  async function loadFiles(files) {
+    for (const f of files) { if (!(await loadFile(f))) break; }
+  }
   function loadFile(file) {
-    if (!file) return;
-    const token = ++loadToken;
-    if (file.type && !file.type.startsWith('image/')) {
-      setError('이미지 파일만 쓸 수 있어요.');
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      if (token !== loadToken) { URL.revokeObjectURL(url); return; }
-      if (!img.naturalWidth || !img.naturalHeight) { URL.revokeObjectURL(url); setError('크기를 알 수 없는 이미지예요. 다른 사진을 골라 주세요.'); return; }
-      setSource(img, url);
-    };
-    img.onerror = () => {
-      if (token !== loadToken) return;
-      URL.revokeObjectURL(url);
-      setError('이 사진 형식은 브라우저에서 열 수 없어요(아이폰 HEIC 등). JPG나 PNG로 시도해 주세요.');
-    };
-    img.src = url;
+    return new Promise((resolve) => {
+      if (!file) { resolve(true); return; }
+      if (file.type && !file.type.startsWith('image/')) {
+        setError('이미지 파일만 쓸 수 있어요.');
+        resolve(true);
+        return;
+      }
+      if (queue.length >= QUEUE_MAX) { setError(`사진은 ${QUEUE_MAX}장까지 넣을 수 있어요.`); resolve(false); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        if (!img.naturalWidth || !img.naturalHeight) { URL.revokeObjectURL(url); setError('크기를 알 수 없는 이미지예요. 다른 사진을 골라 주세요.'); resolve(true); return; }
+        resolve(addToQueue(img, url));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        setError('이 사진 형식은 브라우저에서 열 수 없어요(아이폰 HEIC 등). JPG나 PNG로 시도해 주세요.');
+        resolve(true);
+      };
+      img.src = url;
+    });
   }
 
   // ───────── 인터넷 사진 주소 ─────────
@@ -192,7 +204,7 @@
         if (token !== loadToken) return;
         done();
         if (!img.naturalWidth || !img.naturalHeight) { setError('크기를 알 수 없는 그림이에요. 다른 주소를 넣어 주세요.'); return; }
-        setSource(img, url, cors);
+        addToQueue(img, url, cors);
       };
       img.onerror = () => {
         if (token !== loadToken) return;
@@ -214,6 +226,8 @@
       img.onload = () => {
         if (!img.naturalWidth || !img.naturalHeight) { reject(new Error('empty')); return; }
         source = img; sourceShareable = true; // 화면에 보이는 사진 주소(sourceURL)는 그대로
+        const it = queue[qi];
+        if (it && it.url === url) { it.img = img; it.shareable = true; }
         resolve(img);
       };
       img.onerror = () => reject(new Error('proxy failed'));
@@ -221,17 +235,127 @@
     });
   }
 
-  function setSource(img, url, shareable = true) {
-    sourceShareable = shareable;
-    if (sourceURL && sourceURL !== url && sourceURL.startsWith('blob:')) URL.revokeObjectURL(sourceURL);
-    source = img;
-    sourceURL = url;
-    ui.preview.src = url;
-    ui.preview.hidden = false;
-    ui.dropEmpty.hidden = true;
-    ui.drop.classList.add('has-image');
+  // ───────── 사진 목록 ─────────
+  // 새 사진은 목록 끝에 붙는다. 처음 넣은 사진이면 바로 고른다.
+  function addToQueue(img, url, shareable = true) {
+    if (queue.length >= QUEUE_MAX) {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      setError(`사진은 ${QUEUE_MAX}장까지 넣을 수 있어요.`);
+      return false;
+    }
+    queue.push({ img, url, shareable });
     setError('');
+    selectQueue(qi < 0 ? queue.length - 1 : qi);
+    return true;
+  }
+
+  function selectQueue(i) {
+    const it = queue[i];
+    qi = it ? i : -1;
+    source = it ? it.img : null;
+    sourceURL = it ? it.url : null;
+    sourceShareable = it ? it.shareable : true;
+    if (it) ui.preview.src = it.url; else ui.preview.removeAttribute('src');
+    ui.preview.hidden = !it;
+    ui.dropEmpty.hidden = !!it;
+    ui.drop.classList.toggle('has-image', !!it);
+    renderQueue();
     updateGridInfo();
+  }
+
+  function removeFromQueue(i) {
+    const [it] = queue.splice(i, 1);
+    if (!it) return;
+    if (it.url.startsWith('blob:')) URL.revokeObjectURL(it.url);
+    const next = i < qi ? qi - 1 : qi;
+    selectQueue(queue.length ? Math.min(next, queue.length - 1) : -1);
+  }
+
+  function renderQueue() {
+    ui.queue.hidden = !queue.length;
+    ui.queueList.innerHTML = '';
+    queue.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qitem' + (i === qi ? ' on' : '');
+      b.title = i === qi ? '여기부터 시작' : '이 사진부터 시작하기';
+      b.innerHTML = `<img alt="" src="${esc(it.url)}"><span class="qno">${i + 1}</span><span class="qdel" role="button" aria-label="${i + 1}번 사진 빼기" title="빼기"><svg><use href="#i-x"/></svg></span>`;
+      b.addEventListener('click', (e) => {
+        if (e.target.closest('.qdel')) removeFromQueue(i); else selectQueue(i);
+      });
+      ui.queueList.appendChild(b);
+    });
+    if (queue.length < QUEUE_MAX) {
+      const add = document.createElement('button');
+      add.type = 'button'; add.className = 'qadd'; add.title = '사진 더 넣기'; add.setAttribute('aria-label', '사진 더 넣기');
+      add.innerHTML = '<svg><use href="#i-plus"/></svg>';
+      add.addEventListener('click', () => ui.file.click());
+      ui.queueList.appendChild(add);
+    }
+    const rest = queue.length - qi - 1;
+    ui.queueNote.textContent = queue.length < 2
+      ? '＋로 사진을 더 넣으면, 하나 끝날 때마다 다음 사진으로 이어져요'
+      : (rest > 0 ? `${qi + 1}번부터 시작해서 ${rest}장 더 이어서 맞춰요` : `${qi + 1}번(마지막) 사진 하나만 맞춰요 · 앞 사진을 누르면 거기부터`);
+  }
+
+  // 지금 판 다음에 맞출 사진이 있나 (같이 하기에선 방장만 넘길 수 있다)
+  function canNext() {
+    if (!g || qi < 0 || qi + 1 >= queue.length) return false;
+    if (net) return !!net.me && net.host === net.me.pid && !!net.first.host;
+    return true;
+  }
+
+  function renderQueuePos() {
+    if (!g) { ui.qpos.hidden = true; ui.btnNext.hidden = true; return; }
+    let cur = 0, total = 0;
+    if (net && net.round) { cur = net.round; total = net.round + (net.left || 0); }
+    else if (!net && qi >= 0) { cur = qi + 1; total = queue.length; }
+    ui.qpos.hidden = total < 2;
+    ui.qpos.textContent = `${cur}/${total}`;
+    ui.btnNext.hidden = !(g.done && canNext());
+  }
+
+  // 다음 사진으로 새 판. 같이 하기에선 방장이 판을 만들어 서버에 보내고, 서버가 모두에게 새 판을 알린다.
+  let nexting = false;
+  async function nextPuzzle() {
+    if (nexting || !canNext()) return;
+    const n = g.n;
+    selectQueue(qi + 1);
+    if (!net) { startGame(); return; }
+    nexting = true;
+    ui.btnNext.disabled = ui.btnWinNext.disabled = true;
+    const done = () => { nexting = false; ui.btnNext.disabled = ui.btnWinNext.disabled = false; };
+    let shrunk;
+    try {
+      if (!sourceShareable) await loadViaProxy(sourceURL);
+      shrunk = await shrinkSource();
+    } catch {
+      done();
+      showToast(`${qi + 1}번 사진은 친구들에게 보낼 수 없어서 건너뛰어요`);
+      renderQueuePos(); updateWinNext();
+      return;
+    }
+    if (!net || !g) { done(); return; }
+    source = shrunk.img;
+    clearGame();
+    showScreen('game');
+    ui.loading.hidden = false;
+    setTimeout(() => {
+      done();
+      if (!net) return;
+      buildGame(n, (Math.random() * 2 ** 32) >>> 0);
+      const cfg = { seed: g.seed, n, rows: g.rows, cols: g.cols, pw: g.pw, ph: g.ph, TW: g.TW, TH: g.TH };
+      const pos = g.groups.map((G) => [G.id, G.x, G.y]);
+      net.pendingNext = true;
+      net.send({ t: 'next', image: shrunk.url, cfg, pos, left: queue.length - qi - 1 });
+    }, 30);
+  }
+
+  function updateWinNext() {
+    const ok = canNext();
+    ui.btnWinNext.hidden = !ok;
+    ui.btnAgain.className = ok ? 'ghost' : 'cta'; // 다음 퍼즐이 있으면 그게 주 버튼
+    if (ok) ui.btnWinNext.textContent = `다음 퍼즐 (${qi + 2}/${queue.length})`;
   }
 
   function makeSample() {
@@ -261,12 +385,14 @@
     }
     x.font = 'bold 120px sans-serif'; x.textAlign = 'center';
     x.fillStyle = 'rgba(255,255,255,0.85)'; x.fillText('PHOTO PUZZLE', 800, 260);
-    setSource(c, c.toDataURL('image/jpeg', 0.9));
+    addToQueue(c, c.toDataURL('image/jpeg', 0.9));
   }
 
   // ───────── 게임 만들기 ─────────
   function showScreen(name) {
     for (const [k, el] of Object.entries(ui.screens)) el.classList.toggle('active', k === name);
+    // 같이 하기에서 받은 사진 등으로 source가 바뀌었을 수 있다 → 목록에서 고른 사진으로 되돌린다
+    if (name === 'start') selectQueue(queue.length ? Math.max(0, Math.min(qi, queue.length - 1)) : -1);
   }
 
   function startGame() {
@@ -371,16 +497,23 @@
     if (!seen) openHelp();
     updateHud();
     g.timerId = setInterval(updateHud, 250);
+    renderQueuePos();
   }
 
   function endGame() {
     netLeave();
+    clearGame();
+  }
+
+  // 판만 치운다(같이 하기 연결은 그대로 — 다음 퍼즐로 넘어갈 때)
+  function clearGame() {
     if (g) { clearInterval(g.timerId); clearTimeout(g.animTimer); }
     ui.world.querySelectorAll('.group').forEach((el) => el.remove());
     ui.win.hidden = true;
     stopConfetti();
     g = null;
     refState.pinned = false; refState.peek = false; renderRef();
+    renderQueuePos();
   }
 
   // 덩어리 하나를 캔버스 한 장으로 그린다: 그림자 → 그림 → 바깥 변에만 림·베벨 → 안쪽 이음선 → 바깥 윤곽선
@@ -1066,9 +1199,12 @@
     refState.pinned = false; refState.peek = false; renderRef();
     fitAll();
     ui.btnAgain.hidden = !!net;
+    updateWinNext();
+    renderQueuePos();
     if (net) {
       const names = net.players.map((p) => esc(p.name)).join(', ');
-      ui.winStats.innerHTML = `${g.total}조각 · ${fmt(g.elapsed)} · 다 같이 ${g.moves}번 이동<br><b>${net.players.length}명이 함께 완성!</b><br>${names}`;
+      const wait = net.left > 0 && !canNext() ? `<br>다음 사진 ${net.left}장이 기다려요 · 방장이 넘기면 바로 시작돼요` : '';
+      ui.winStats.innerHTML = `${g.total}조각 · ${fmt(g.elapsed)} · 다 같이 ${g.moves}번 이동<br><b>${net.players.length}명이 함께 완성!</b><br>${names}${wait}`;
     } else {
       const key = `photo-puzzle-best-${g.total}`;
       let prev = 0;
@@ -1335,9 +1471,12 @@
 
   function onWelcome(m) {
     const first = !net.welcomed;
+    const round = m.round || 1;
+    const newRound = !first && round !== net.round; // 방장이 다음 사진으로 넘겼다
     net.welcomed = true;
     net.retry = 0;
     net.room = m.room; net.me = m.you; net.players = m.players;
+    net.round = round; net.left = m.left || 0; net.host = m.host || '';
     ui.netStatus.hidden = true;
     ui.multiDlg.hidden = true;
     history.replaceState(null, '', `${location.pathname}?room=${m.room}`);
@@ -1346,19 +1485,30 @@
     ui.btnInvite.hidden = false;
     const apply = () => {
       applyServerState(m);
+      renderQueuePos();
       if (first && net.first.host) openInvite();
+      else if (newRound) showToast(`다음 퍼즐 시작! (${round}/${round + net.left})`);
       else if (first) showToast(`${m.players.length}명이 맞추는 퍼즐에 들어왔어요`);
     };
-    if (g && !first) { apply(); return; }       // 다시 붙음: 판은 그대로 두고 상태만 맞춘다
-    if (net.first.host) { apply(); return; }    // 방장은 이미 판을 만들어 두었다
-    // 초대받은 사람: 방장의 사진으로 같은 판을 만든다
+    if (g && !first && !newRound) { apply(); return; }    // 다시 붙음: 판은 그대로 두고 상태만 맞춘다
+    if (net.pendingNext || (first && net.first.host)) {   // 방장은 이미 판을 만들어 두었다
+      net.pendingNext = false;
+      if (g) { apply(); return; }
+    }
+    // 초대받은 사람(또는 다음 퍼즐): 방장의 사진으로 같은 판을 만든다
+    if (newRound) { clearGame(); ui.loading.hidden = false; }
     const img = new Image();
     img.onload = () => {
-      if (!net) return;
+      if (!net || net.round !== round) return;
       source = img; sourceURL = m.image; sourceShareable = true;
       showScreen('game');
       ui.loading.hidden = false;
-      setTimeout(() => { if (!net) return; buildGame(m.cfg.n, m.cfg.seed, m.cfg); apply(); }, 30);
+      setTimeout(() => {
+        if (!net || net.round !== round) return;
+        buildGame(m.cfg.n, m.cfg.seed, m.cfg);
+        apply();
+        net.send({ t: 'sync' }); // 사진을 받는 사이에 움직인 것까지 다시 맞춘다
+      }, 30);
     };
     img.onerror = () => netFail('방장의 사진을 열지 못했어요.');
     img.src = m.image;
@@ -1588,18 +1738,18 @@
       buildGame(n, (Math.random() * 2 ** 32) >>> 0);
       const cfg = { seed: g.seed, n, rows: g.rows, cols: g.cols, pw: g.pw, ph: g.ph, TW: g.TW, TH: g.TH };
       const pos = g.groups.map((G) => [G.id, G.x, G.y]);
-      netStart({ host: true, name, msg: { t: 'create', pid: myPid(), name, image: shrunk.url, cfg, pos } });
+      netStart({ host: true, name, msg: { t: 'create', pid: myPid(), name, image: shrunk.url, cfg, pos, left: Math.max(0, queue.length - qi - 1) } });
     }, 30);
   }
 
   // ───────── 이벤트 연결 ─────────
-  ui.file.addEventListener('change', () => { loadFile(ui.file.files[0]); ui.file.value = ''; });
+  ui.file.addEventListener('change', () => { const fs = [...ui.file.files]; ui.file.value = ''; loadFiles(fs); });
   ui.drop.addEventListener('dragover', (e) => { e.preventDefault(); ui.drop.classList.add('over'); });
   ui.drop.addEventListener('dragleave', () => ui.drop.classList.remove('over'));
   ui.drop.addEventListener('drop', (e) => {
     e.preventDefault(); ui.drop.classList.remove('over');
-    const f = e.dataTransfer.files[0];
-    if (f) { loadFile(f); return; }
+    const fs = [...e.dataTransfer.files];
+    if (fs.length) { loadFiles(fs); return; }
     // 다른 웹페이지의 사진을 끌어다 놓으면 파일 대신 주소가 온다
     const link = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split('\n').find((l) => /^https?:/i.test(l.trim()));
     if (link) { ui.url.value = link.trim(); loadURL(link); }
@@ -1685,6 +1835,8 @@
     if (!muted) playClick(); // 켰을 때 소리 확인
   });
   ui.btnAgain.addEventListener('click', startGame);
+  ui.btnWinNext.addEventListener('click', nextPuzzle);
+  ui.btnNext.addEventListener('click', nextPuzzle);
   ui.btnNew.addEventListener('click', () => { endGame(); showScreen('start'); });
   ui.btnView.addEventListener('click', () => { ui.win.hidden = true; });
   // 여럿이 하기
