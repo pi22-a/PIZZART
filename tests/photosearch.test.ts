@@ -88,6 +88,24 @@ describe('사진 찾기', () => {
     expect((await call(h, '/puzzle-search?q=z').done).status).toBe(200);
   });
 
+  it('Unsplash는 한글을 영어로: 사전에 있으면 사전, 없으면 번역기, 번역 실패면 그대로', async () => {
+    const urls: string[] = [];
+    const f: FetchLike = async (url) => {
+      urls.push(url);
+      if (url.includes('mymemory')) return { ok: true, status: 200, json: async () => ({ responseData: { translatedText: 'Snowy Owl!' } }) };
+      return { ok: true, status: 200, json: async () => ({ total_pages: 1, results: [] }) };
+    };
+    const h = createPhotoSearch({ pexelsKey: '', unsplashKey: 'U', fetch: f, perMinute: 99 });
+    await h.search('바다', 1);
+    expect(urls.at(-1)).toContain('query=ocean');
+    expect(urls.at(-1)).toContain('content_filter=high');
+    await h.search('흰 올빼미', 1);
+    expect(urls.some((u) => u.includes('mymemory'))).toBe(true);
+    expect(urls.at(-1)).toContain('query=Snowy%20Owl');
+    await h.search('sea', 1);
+    expect(urls.at(-1)).toContain('query=sea');
+  });
+
   it('사진 사이트가 실패하면 502, 빈 검색어는 400', async () => {
     const { f } = fakeFetch({}, 500);
     const h = createPhotoSearch({ pexelsKey: 'KEY', fetch: f });
