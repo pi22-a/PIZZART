@@ -4,6 +4,7 @@
  *   npm run share -- list
  *   npm run share -- add <압축파일> --id clean-tomorrow --name "내일 치우자" --desc "..." --players "2~4명" --version 0.2
  *                                       같은 id가 있으면 새 판으로 바뀌고 예전 파일은 지워진다
+ *   npm run share -- thumb <그림.jpg> --id clean-tomorrow   소개 그림(16:9, 1280x720). 새 판을 올려도 그대로 남는다
  *   npm run share -- remove <id>
  *   npm run share -- password           새 비밀번호를 표준 입력으로 받는다(명령 기록에 안 남게). 들어와 있던 사람도 다시 넣어야 한다
  *   npm run share -- contact <메일>     비밀번호 화면에 나올 문의 주소
@@ -28,7 +29,7 @@ const DIR = local ? join('data', 'share') : 'PIZZART/data/share';
 const run = (bin, a, input) => { const r = spawnSync(bin, a, { input, maxBuffer: 1 << 24 }); if (r.status !== 0) die(`${bin} 실패: ${r.stderr}`); return r.stdout.toString('utf8'); };
 const ssh = (line, input) => run('ssh', ['-i', KEY, HOST, line], input);
 
-if (local) mkdirSync(join(DIR, 'files'), { recursive: true }); else ssh(`mkdir -p -m 700 ${DIR}/files`);
+if (local) for (const d of ['files', 'thumbs']) mkdirSync(join(DIR, d), { recursive: true }); else ssh(`mkdir -p -m 700 ${DIR}/files ${DIR}/thumbs`);
 const read = (name) => { const t = local ? (existsSync(join(DIR, name)) ? readFileSync(join(DIR, name), 'utf8') : '') : ssh(`cat ${DIR}/${name} 2>/dev/null || true`); return t ? JSON.parse(t) : null; };
 // 옆에 다 쓰고 이름을 바꾼다. 쓰는 중에 누가 들어와도 반쪽짜리를 보지 않는다.
 const write = (name, v) => {
@@ -36,7 +37,7 @@ const write = (name, v) => {
   if (local) { writeFileSync(join(DIR, `${name}.tmp`), t); renameSync(join(DIR, `${name}.tmp`), join(DIR, name)); }
   else ssh(`umask 077 && cat > ${DIR}/${name}.tmp && mv ${DIR}/${name}.tmp ${DIR}/${name}`, t);
 };
-const drop = (file) => { if (!/^[\w-][\w.-]*$/.test(file)) die(`이상한 파일 이름: ${file}`); if (local) rmSync(join(DIR, 'files', file), { force: true }); else ssh(`rm -f ${DIR}/files/${file}`); };
+const drop = (file, sub = 'files') => { if (!/^[\w-][\w.-]*$/.test(file)) die(`이상한 파일 이름: ${file}`); if (local) rmSync(join(DIR, sub, file), { force: true }); else ssh(`rm -f ${DIR}/${sub}/${file}`); };
 const games = read('games.json') ?? [];
 
 if (cmd === 'list') {
@@ -56,13 +57,20 @@ if (cmd === 'list') {
     ssh(`mv ${DIR}/files/.up-${file} ${DIR}/files/${file}`);
   }
   const old = games.find((g) => g.id === id);
-  const g = { id, name: opt('name'), desc: opt('desc'), players: opt('players') || '1명', version, date: day, file, download: `${opt('name')} ${version}.zip`, sha256: createHash('sha256').update(readFileSync(target)).digest('hex') };
+  const g = { id, name: opt('name'), desc: opt('desc'), players: opt('players') || '1명', version, date: day, file, download: `${opt('name')} ${version}.zip`, sha256: createHash('sha256').update(readFileSync(target)).digest('hex'), ...(old?.thumb ? { thumb: old.thumb } : {}) };
   write('games.json', [g, ...games.filter((x) => x.id !== id)]);
   if (old) drop(old.file);
   console.log(`  ✓ ${g.name} ${version} 올림 (${basename(target)})`);
+} else if (cmd === 'thumb') {
+  const g = games.find((x) => x.id === opt('id')); if (!g) die('--id 에 올라가 있는 게임을 적어 주세요.');
+  if (!target || !existsSync(target)) die('그림 파일을 적어 주세요.');
+  const b = readFileSync(target); if (b[0] !== 0xff || b[1] !== 0xd8 || b.length > 1 << 20) die('1MB 이하의 jpg 그림만 됩니다.');
+  const old = g.thumb; g.thumb = `${g.id}-${randomBytes(4).toString('hex')}.jpg`;
+  if (local) copyFileSync(target, join(DIR, 'thumbs', g.thumb)); else { run('scp', ['-q', '-i', KEY, target, `${HOST}:${DIR}/thumbs/${g.thumb}`]); if (Number(ssh(`stat -c %s ${DIR}/thumbs/${g.thumb}`)) !== b.length) die('올라간 크기가 다릅니다. 다시 해 주세요.'); }
+  write('games.json', games); if (old) drop(old, 'thumbs'); console.log(`  ✓ ${g.name} 소개 그림을 바꿨습니다`);
 } else if (cmd === 'remove') {
   const g = games.find((x) => x.id === target); if (!g) die('그런 id가 없습니다.');
-  write('games.json', games.filter((x) => x !== g)); drop(g.file); console.log(`  ✓ ${g.name} 뺌`);
+  write('games.json', games.filter((x) => x !== g)); drop(g.file); if (g.thumb) drop(g.thumb, 'thumbs'); console.log(`  ✓ ${g.name} 뺌`);
 } else if (cmd === 'password') {
   const pw = readFileSync(0, 'utf8').trim(); if (pw.length < 6) die('비밀번호는 여섯 글자 이상이어야 합니다.');
   const salt = randomBytes(16).toString('hex');
@@ -70,4 +78,4 @@ if (cmd === 'list') {
 } else if (cmd === 'contact') {
   if (!/^[\w.+-]+@[\w.-]+$/.test(target ?? '')) die('메일 주소를 적어 주세요.');
   write('contact.json', { email: target }); console.log('  ✓ 문의 주소를 바꿨습니다');
-} else die('list, add, remove, password, contact 중 하나를 적어 주세요.');
+} else die('list, add, thumb, remove, password, contact 중 하나를 적어 주세요.');

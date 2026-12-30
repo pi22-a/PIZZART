@@ -14,6 +14,7 @@ import { gatePage, listPage } from './share-page';
  *   data/share/games.json      ShareGame[]
  *   data/share/contact.json    { email }        비밀번호를 모르는 사람이 물어볼 곳(없으면 안내도 없다)
  *   data/share/files/          압축 파일. games.json에 적힌 것만 나간다
+ *   data/share/thumbs/         게임 소개 그림(jpg). 이것도 비밀번호를 넣은 사람에게만 보인다
  *
  * 게임 안 업데이트(/share/api/):
  *   GET  latest/<id>   { version, size, sha256 }  새 판이 있는지. **비밀번호 없이도 답한다**(id를 아는 게임이 켜질 때 묻는다)
@@ -30,6 +31,8 @@ export interface ShareGame {
   download: string;
   /** 압축 파일의 sha256. 있어야 게임 안에서 업데이트할 수 있다 */
   sha256?: string;
+  /** thumbs/ 안의 소개 그림. 없으면 글만 나온다 */
+  thumb?: string;
 }
 
 const COOKIE = 'pizza_share';
@@ -59,6 +62,8 @@ export function createShare(dir: string, now: () => number = Date.now) {
     const l = read<ShareGame[]>('games.json');
     return (Array.isArray(l) ? l : []).filter((g) => /^[\w.-]+$/.test(g.file) && !g.file.startsWith('.') && existsSync(join(dir, 'files', g.file)));
   };
+
+  const hasThumb = (g: ShareGame) => typeof g.thumb === 'string' && /^[\w-][\w.-]*\.jpg$/.test(g.thumb) && existsSync(join(dir, 'thumbs', g.thumb));
 
   const gate = (error = '') => {
     const email = read<{ email?: unknown }>('contact.json')?.email;
@@ -151,10 +156,13 @@ export function createShare(dir: string, now: () => number = Date.now) {
       send(req, res, g); return true;
     }
     if (path === '/share/') {
-      html(res, 200, ok ? listPage(games().map((g) => ({ ...g, size: statSync(join(dir, 'files', g.file)).size }))) : gate());
+      html(res, 200, ok ? listPage(games().map((g) => ({ ...g, thumb: hasThumb(g) ? g.thumb : undefined, size: statSync(join(dir, 'files', g.file)).size }))) : gate());
       return true;
     }
     if (!ok) { go(res, '/share/'); return true; }
+
+    const t = games().find((x) => path === `/share/thumbs/${x.thumb}` && hasThumb(x));
+    if (t) { pipe(req, res, join(dir, 'thumbs', t.thumb!), { 'Content-Type': 'image/jpeg' }); return true; }
 
     // 목록에 적힌 이름과 똑같을 때만 준다. 주소를 경로로 쓰지 않으므로 폴더 밖으로 나갈 길이 없다.
     const g = games().find((x) => path === `/share/files/${x.file}`);
@@ -164,11 +172,11 @@ export function createShare(dir: string, now: () => number = Date.now) {
   };
 
   function send(req: IncomingMessage, res: ServerResponse, g: ShareGame): void {
-    const file = join(dir, 'files', g.file);
-    res.writeHead(200, {
-      'Content-Type': 'application/zip', 'Content-Length': String(statSync(file).size),
-      'Content-Disposition': `attachment; filename="${g.file}"; filename*=UTF-8''${encodeURIComponent(g.download)}`, ...COMMON,
-    });
+    pipe(req, res, join(dir, 'files', g.file), { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${g.file}"; filename*=UTF-8''${encodeURIComponent(g.download)}` });
+  }
+
+  function pipe(req: IncomingMessage, res: ServerResponse, file: string, head: Record<string, string>): void {
+    res.writeHead(200, { ...head, 'Content-Length': String(statSync(file).size), ...COMMON });
     if (req.method === 'HEAD') { res.end(); return; }
     const stream = createReadStream(file);
     stream.on('error', () => res.destroy()); res.on('close', () => stream.destroy());
